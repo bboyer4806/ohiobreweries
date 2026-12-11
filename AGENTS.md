@@ -38,6 +38,8 @@ to an existing compatible Chromium (see `playwright.config.ts`).
 ## Code
 
 - Each page is its own route. `src/routes/+page.svelte` is the home page, a placeholder for now.
+- `vite.config.ts` sets a Content Security Policy that lets pages load only the site's own files. A
+  page that loads anything from another host, such as a script, font or image, adds that host there.
 - `src/lib/server/db.ts` holds the connection to the database: `db()` returns the `sql` tag of
   [postgres.js](https://github.com/porsager/postgres). It connects on the first query, and throws if
   `DATABASE_URL` isn't set. `src/hooks.server.ts` calls it when the app starts, so the app refuses
