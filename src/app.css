@@ -1,0 +1,61 @@
+/*
+ * The site's look: its palette, its fonts and the base styles every page builds on. Pages and the
+ * map use these variables rather than colors and fonts of their own.
+ */
+
+/* The fonts are served from the site itself, which the Content Security Policy requires. */
+@import '@fontsource-variable/fraunces';
+@import '@fontsource-variable/source-sans-3';
+@import '@fontsource-variable/source-sans-3/wght-italic.css';
+
+:root {
+	/* The palette, named for beer. */
+	--color-stout: #2b1a10; /* Text, and the header's and footer's background */
+	--color-foam: #fbf6ec; /* The page's background, and text on stout */
+	--color-amber: #f2a93b; /* Highlights on stout. Too light for text on foam */
+	--color-copper: #9a4a12; /* Links and highlights on foam */
+	--color-malt: #ecdcbd; /* Quieter text on stout, and lines on foam */
+
+	--font-display: 'Fraunces Variable', Georgia, serif; /* Headings and the site's name */
+	--font-body: 'Source Sans 3 Variable', system-ui, sans-serif; /* Everything else */
+
+	/* The widest the header's, pages' and footer's content gets. */
+	--page-width: 64rem;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--color-foam);
+	color: var(--color-stout);
+	font-family: var(--font-body);
+	font-size: 1.125rem;
+	line-height: 1.5;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+	font-family: var(--font-display);
+	line-height: 1.15;
+}
+
+a {
+	color: var(--color-copper);
+}
+
+/* Form controls don't take the page's font unless told to. */
+button,
+input,
+select,
+textarea {
+	font: inherit;
+}

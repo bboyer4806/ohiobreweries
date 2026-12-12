@@ -1,8 +1,8 @@
 # Ohio Breweries
 
 The Ohio Breweries website, a SvelteKit 3 app (Svelte 5, TypeScript) with a Postgres database. It
-runs at https://ohiobreweries.dev.boyersoftware.com. So far it has a placeholder home page and a
-health page.
+runs at https://ohiobreweries.dev.boyersoftware.com. So far it has the site's layout and look, a
+placeholder home page and a health page.
 
 ## Development
 
@@ -38,6 +38,14 @@ to an existing compatible Chromium (see `playwright.config.ts`).
 ## Code
 
 - Each page is its own route. `src/routes/+page.svelte` is the home page, a placeholder for now.
+- `src/routes/+layout.svelte` puts every page, error pages included, between the site's header and
+  footer. The header (`src/lib/SiteHeader.svelte`) links to Home, Breweries, Blog and Contact (`/`,
+  `/breweries`, `/blog`, `/contact`) and marks the current page's link with `aria-current="page"`.
+  Narrower than 40rem, its links collapse behind a Menu button.
+- `src/app.css` is the site's look: its palette (`--color-*`) and fonts (`--font-display`,
+  `--font-body`) as CSS variables, and the base styles that apply them. Pages and the map use these
+  variables rather than colors or fonts of their own. The fonts come from `@fontsource-variable`
+  packages, so the site serves them itself.
 - `vite.config.ts` sets a Content Security Policy that lets pages load only the site's own files. A
   page that loads anything from another host, such as a script, font or image, adds that host there.
 - `src/lib/server/db.ts` holds the connection to the database: `db()` returns the `sql` tag of
@@ -66,7 +74,10 @@ CI's database is Postgres 18 too, so the tests run on the same major as the site
 
 ## Tests
 
-Tests are `tests/e2e/*.e2e.ts`, run by Playwright against the production build.
+Tests are `tests/e2e/*.e2e.ts`, run by Playwright against the production build. The app can
+finish starting after a page's `load` event, so a test that clicks something JavaScript handles,
+such as the Menu button, first waits for SvelteKit's route announcer, which appears once it has:
+`await expect(page.locator('#svelte-announcer')).toBeAttached()`.
 
 ## Workflow
 
