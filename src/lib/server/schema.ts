@@ -1,0 +1,95 @@
+import type postgres from 'postgres';
+
+/**
+ * The database's schema, as the steps that build it, in order. migrate() applies the ones a
+ * database doesn't have yet. To change the schema, add a step at the end: a step that has run on
+ * the site's database never changes, or databases set up before and after the change would differ.
+ */
+const steps = [
+	// OBW-3: breweries, and Ohio's counties, which give each brewery its region.
+	`
+	-- Ohio's 88 counties and the region each is in. The regions are Ohio EPA's five districts, with
+	-- the counties their offices serve (https://epa.ohio.gov/about/districts/district-offices).
+	create table counties (
+		name text primary key,
+		region text not null
+			check (region in ('Northeast', 'Northwest', 'Central', 'Southwest', 'Southeast'))
+	);
+
+	insert into counties (name, region)
+	select unnest(array['Delaware', 'Fairfield', 'Fayette', 'Franklin', 'Knox', 'Licking', 'Madison',
+		'Morrow', 'Pickaway', 'Union']), 'Central'
+	union all
+	select unnest(array['Ashtabula', 'Carroll', 'Columbiana', 'Cuyahoga', 'Geauga', 'Holmes', 'Lake',
+		'Lorain', 'Mahoning', 'Medina', 'Portage', 'Stark', 'Summit', 'Trumbull', 'Wayne']), 'Northeast'
+	union all
+	select unnest(array['Allen', 'Ashland', 'Auglaize', 'Crawford', 'Defiance', 'Erie', 'Fulton',
+		'Hancock', 'Hardin', 'Henry', 'Huron', 'Lucas', 'Marion', 'Mercer', 'Ottawa', 'Paulding',
+		'Putnam', 'Richland', 'Sandusky', 'Seneca', 'Van Wert', 'Williams', 'Wood',
+		'Wyandot']), 'Northwest'
+	union all
+	select unnest(array['Adams', 'Athens', 'Belmont', 'Coshocton', 'Gallia', 'Guernsey', 'Harrison',
+		'Hocking', 'Jackson', 'Jefferson', 'Lawrence', 'Meigs', 'Monroe', 'Morgan', 'Muskingum',
+		'Noble', 'Perry', 'Pike', 'Ross', 'Scioto', 'Tuscarawas', 'Vinton', 'Washington']), 'Southeast'
+	union all
+	select unnest(array['Brown', 'Butler', 'Champaign', 'Clark', 'Clermont', 'Clinton', 'Darke',
+		'Greene', 'Hamilton', 'Highland', 'Logan', 'Miami', 'Montgomery', 'Preble', 'Shelby',
+		'Warren']), 'Southwest';
+
+	-- A brewery's region is its county's.
+	create table breweries (
+		id integer primary key generated always as identity,
+		name text not null,
+		street text,
+		city text not null,
+		county text references counties,
+		latitude double precision,
+		longitude double precision,
+		website text,
+		phone text,
+		year_opened integer,
+		has_food boolean not null default false,
+		dog_friendly boolean not null default false,
+		kid_friendly boolean not null default false,
+		status text not null check (status in ('open', 'closed', 'coming soon')),
+		description text,
+		-- The image itself, and its media type, such as image/jpeg.
+		image bytea,
+		image_type text,
+		-- The Open Brewery DB entry the import added it from, so running the import again skips it.
+		openbrewerydb_id uuid unique,
+		-- Its location, the street, county and map position, is known in full or not at all. An open
+		-- brewery is on the map, so it needs one; one coming soon may not have an address yet.
+		check (num_nulls(street, county, latitude, longitude) in (0, 4)),
+		check (status <> 'open' or street is not null),
+		check ((image is null) = (image_type is null))
+	);
+	`
+];
+
+/**
+ * Brings the database's schema up to date: applies the steps it doesn't have yet, in order, in one
+ * transaction, and records each in schema_migrations. The app runs it when it starts, and so does
+ * the brewery import. A lock keeps two processes from applying the steps at once.
+ */
+export async function migrate(sql: postgres.Sql): Promise<void> {
+	await sql.begin(async (tx) => {
+		// The lock's key is any number nothing else locks with.
+		await tx`select pg_advisory_xact_lock(1)`;
+		// Without this, Postgres sends a notice that schema_migrations already exists, and postgres.js
+		// prints it, on every start but the first.
+		await tx`set local client_min_messages = warning`;
+		await tx`
+			create table if not exists schema_migrations (
+				version integer primary key,
+				applied_at timestamptz not null default now()
+			)
+		`;
+		const applied = (await tx`select version from schema_migrations`).length;
+		for (const [index, step] of steps.entries()) {
+			if (index < applied) continue;
+			await tx.unsafe(step).simple();
+			await tx`insert into schema_migrations (version) values (${index + 1})`;
+		}
+	});
+}

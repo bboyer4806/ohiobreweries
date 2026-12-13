@@ -2,7 +2,9 @@
 	"extends": "$app/tsconfig",
 	"compilerOptions": {
 		"strict": true,
-		"noUncheckedIndexedAccess": true
+		"noUncheckedIndexedAccess": true,
+		// Node runs the brewery import from its TypeScript, which it can do only by erasing the types.
+		"erasableSyntaxOnly": true
 	},
-	"include": ["src", "tests", "vite.config.ts", "playwright.config.ts"]
+	"include": ["src", "tests", "scripts", "vite.config.ts", "playwright.config.ts"]
 }
