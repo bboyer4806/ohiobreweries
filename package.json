@@ -4,7 +4,7 @@
 	"version": "0.0.1",
 	"type": "module",
 	"engines": {
-		"node": ">=22.17"
+		"node": ">=22.18"
 	},
 	"imports": {
 		"#lib/*": "./src/lib/*"
@@ -15,7 +15,8 @@
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-		"test:e2e": "playwright test"
+		"test:e2e": "playwright test",
+		"import-breweries": "node scripts/import-breweries.ts"
 	},
 	"dependencies": {
 		"postgres": "^4.2.0"

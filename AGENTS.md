@@ -2,11 +2,13 @@
 
 The Ohio Breweries website, a SvelteKit 3 app (Svelte 5, TypeScript) with a Postgres database. It
 runs at https://ohiobreweries.dev.boyersoftware.com. So far it has the site's layout and look, a
-placeholder home page and a health page.
+placeholder home page, a health page, and its breweries' records with an import that loads them
+from public data.
 
 ## Development
 
-Use Node 24, matching CI and Docker; `package.json` declares a minimum of 22.17.
+Use Node 24, matching CI and Docker; `package.json` declares a minimum of 22.18, the first Node that
+runs TypeScript files without a flag, as it runs the brewery import.
 
 The app reads its database's address from `DATABASE_URL` and won't start without it. Point it at a
 Postgres of your own, such as one in Docker:
@@ -50,11 +52,44 @@ to an existing compatible Chromium (see `playwright.config.ts`).
   page that loads anything from another host, such as a script, font or image, adds that host there.
 - `src/lib/server/db.ts` holds the connection to the database: `db()` returns the `sql` tag of
   [postgres.js](https://github.com/porsager/postgres). It connects on the first query, and throws if
-  `DATABASE_URL` isn't set. `src/hooks.server.ts` calls it when the app starts, so the app refuses
-  to start without it.
+  `DATABASE_URL` isn't set. `src/hooks.server.ts` calls it when the app starts, and brings the
+  schema up to date, so the app refuses to start without its database.
+- `src/lib/server/schema.ts` is the database's schema, as the steps that build it. `migrate()`
+  applies the steps a database doesn't have yet and records them in `schema_migrations`. The app
+  runs it when it starts, and so does the brewery import. To change the schema, add a step at the
+  end; never change one that has shipped, or databases set up before and after would differ.
+- `breweries` holds each brewery: name, street, city, county, map position (`latitude`,
+  `longitude`), website, phone, year opened, the `has_food`, `dog_friendly` and `kid_friendly`
+  flags, status (`open`, `closed` or `coming soon`), a short `description`, and an optional image,
+  stored in the row with its media type. Its region is its county's: `counties` puts each of Ohio's
+  88 counties in one of five regions, which are Ohio EPA's five districts. An open brewery has its
+  full location (street, county and map position), as the map shows it; one coming soon may not
+  have an address yet.
 - `/healthz` is the health page: it answers 200 with "Database connected" once the database answers
   a query, and fails if it doesn't. Dokku checks it before it switches traffic to a new version
   (`app.json`), and the deploy checks it after.
+
+## Brewery import
+
+`npm run import-breweries` (`scripts/import-breweries.ts`) adds the Ohio breweries that
+[Open Brewery DB](https://www.openbrewerydb.org) lists and the database at `DATABASE_URL` doesn't
+have yet. It then prints how many it added and each one it skipped, with why. The
+[Census geocoder](https://geocoding.geo.census.gov) finds each new brewery's county, and its map
+position when Open Brewery DB has none, so the import needs to reach `api.openbrewerydb.org` and
+`geocoding.geo.census.gov`. On the server, run it as root:
+`dokku run ohiobreweries npm run import-breweries`.
+
+- It skips contract brewers, proprietors and bars, which don't brew at a place of their own; an
+  open brewery with no street address, or one the geocoder can't place in Ohio; and any brewery it
+  added before, so running it again adds no duplicates and never changes a brewery edited since.
+  Breweries in planning come in as coming soon, and closed ones as closed.
+- It stops at an Open Brewery DB type it has no rule for. The API also lists taprooms, beer gardens
+  and cideries, none in Ohio so far, so a new kind of entry gets a decision instead of a guess: add
+  it to `types` in `src/lib/server/import-breweries.ts`.
+- Open Brewery DB is its only source for now. TTB keeps its list of brewers private, and Ohio
+  publishes its liquor permits only through a lookup page.
+- Node runs it from its TypeScript, so the Docker image has `scripts/` and `src/lib/server/` too,
+  and `tsconfig.json` allows only TypeScript that Node can run by erasing the types.
 
 ## Deploy
 
@@ -70,6 +105,9 @@ dokku postgres:create ohiobreweries --image-version 18
 dokku postgres:link ohiobreweries ohiobreweries   # sets the app's DATABASE_URL
 ```
 
+The app sets up its own tables when it starts. Load the breweries into them as root too ("Brewery
+import").
+
 CI's database is Postgres 18 too, so the tests run on the same major as the site.
 
 ## Tests
@@ -78,6 +116,10 @@ Tests are `tests/e2e/*.e2e.ts`, run by Playwright against the production build. 
 finish starting after a page's `load` event, so a test that clicks something JavaScript handles,
 such as the Menu button, first waits for SvelteKit's route announcer, which appears once it has:
 `await expect(page.locator('#svelte-announcer')).toBeAttached()`.
+
+`breweries.e2e.ts` uses the database directly. Each of its tests rolls back what it adds, so it
+leaves no rows behind, and the import's tests give it Open Brewery DB entries and a stand-in for
+the Census geocoder, so they don't need the network.
 
 ## Workflow
 
