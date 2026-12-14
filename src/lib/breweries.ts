@@ -1,0 +1,62 @@
+// What the server and the pages in the browser share about breweries.
+
+/** A brewery's status, as the database stores it */
+export type Status = 'open' | 'coming soon' | 'closed';
+
+/** How the site names each status, in the order admin's form offers them */
+export const statusNames: Record<Status, string> = {
+	open: 'Open',
+	'coming soon': 'Coming soon',
+	closed: 'Closed'
+};
+
+/**
+ * The earliest year admin's form takes for when a brewery opened: before Ohio's first breweries,
+ * but late enough to catch a mistyped year.
+ */
+export const FIRST_YEAR_OPENED = 1800;
+
+/**
+ * The address of a brewery's image. It carries the image's hash, so a page whose brewery gets a
+ * new image asks for the new one instead of showing the one the browser has.
+ */
+export function imageUrl(id: number, imageHash: string): string {
+	return `/breweries/${id}/image?v=${imageHash}`;
+}
+
+/**
+ * Admin's form for a brewery, as the text of its fields and whether its boxes are checked. A form
+ * that can't be saved comes back with what was entered.
+ */
+export interface BreweryFormValues {
+	name: string;
+	status: string;
+	street: string;
+	city: string;
+	latitude: string;
+	longitude: string;
+	website: string;
+	phone: string;
+	year_opened: string;
+	has_food: boolean;
+	dog_friendly: boolean;
+	kid_friendly: boolean;
+	description: string;
+}
+
+/** Admin's form for a new brewery */
+export const newBreweryForm: BreweryFormValues = {
+	name: '',
+	status: 'open',
+	street: '',
+	city: '',
+	latitude: '',
+	longitude: '',
+	website: '',
+	phone: '',
+	year_opened: '',
+	has_food: false,
+	dog_friendly: false,
+	kid_friendly: false,
+	description: ''
+};

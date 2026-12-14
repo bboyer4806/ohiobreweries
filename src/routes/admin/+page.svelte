@@ -2,9 +2,12 @@
 	<title>Admin | Ohio Breweries</title>
 </svelte:head>
 
-<!-- A placeholder until managing breweries (OBW-5) and blog posts (OBW-6) arrive. -->
+<!-- Admin's home, with a link to each part of the site the owner manages. Blog posts (OBW-6) join
+	breweries here. -->
 <h1>Admin</h1>
-<p>You're signed in. Managing breweries and blog posts is coming soon.</p>
+<ul>
+	<li><a href="/admin/breweries">Breweries</a></li>
+</ul>
 <!-- Ends every sign-in to admin, in every browser, and goes back to the public site. -->
 <form method="POST" action="/admin/logout">
 	<button>Sign out</button>

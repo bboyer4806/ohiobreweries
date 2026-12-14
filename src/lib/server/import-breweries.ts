@@ -1,12 +1,6 @@
 import type postgres from 'postgres';
-import type { Location } from './census.ts';
+import type { Geocoder, Location } from './census.ts';
 import type { OpenBreweryDbEntry } from './openbrewerydb.ts';
-
-/** Finds where breweries are: the Census geocoder (census.ts), or a stand-in in tests */
-export interface Geocoder {
-	locate(address: string): Promise<Location | null>;
-	countyAt(latitude: number, longitude: number): Promise<string | null>;
-}
 
 /** What an import did: how many breweries it added, and the ones it skipped, with why */
 export interface ImportReport {
