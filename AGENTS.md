@@ -2,8 +2,8 @@
 
 The Ohio Breweries website, a SvelteKit 3 app (Svelte 5, TypeScript) with a Postgres database. It
 runs at https://ohiobreweries.dev.boyersoftware.com. So far it has the site's layout and look, a
-placeholder home page, a health page, and its breweries' records with an import that loads them
-from public data.
+placeholder home page, a health page, its breweries' records with an import that loads them from
+public data, and an admin area that only the site owner can sign in to, with Google.
 
 ## Development
 
@@ -16,6 +16,14 @@ Postgres of your own, such as one in Docker:
 ```sh
 docker run -d --name ohiobreweries-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18
 export DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres
+```
+
+It won't start without the admin sign-in's settings either ("Admin sign-in"). To run it without
+signing in, any values do. To sign in, use a Google OAuth client whose redirect URIs include
+`http://localhost:5173/admin/login/google/callback`, and your own Google account:
+
+```sh
+export GOOGLE_CLIENT_ID=dev GOOGLE_CLIENT_SECRET=dev ADMIN_EMAIL=you@example.com
 ```
 
 ```sh
@@ -91,11 +99,35 @@ position when Open Brewery DB has none, so the import needs to reach `api.openbr
 - Node runs it from its TypeScript, so the Docker image has `scripts/` and `src/lib/server/` too,
   and `tsconfig.json` allows only TypeScript that Node can run by erasing the types.
 
+## Admin sign-in
+
+Admin is every page under `/admin`, and only the site owner can sign in to it, with Google, as
+Meals does (bboyer4806/meals). `/admin` itself is a placeholder until managing breweries (OBW-5)
+and blog posts (OBW-6) arrive.
+
+- `src/hooks.server.ts` sends a browser that isn't signed in from any admin route to the login
+  page, `/admin/login`. It checks the route rather than the address, and covers form actions and
+  endpoints, which a layout's load wouldn't. A remote function's request doesn't come from an admin
+  route, so one that admin uses must check `signedIn` itself.
+- The hook also marks every admin answer, redirects included, `no-store`. A browser reuses the pages
+  and redirects it kept when going Back, so a kept one could show an admin page after signing out,
+  or send the browser back and forth between admin and the login page.
+- Sign in with Google (`/admin/login/google`) starts OAuth's code flow with PKCE
+  (`src/lib/server/google.ts`). Google sends the browser back to `/admin/login/google/callback`,
+  which signs it in only for the account in `ADMIN_EMAIL`, with its address verified by Google.
+  Anything else goes back to the login page, which says why.
+- A sign-in lasts 30 days from the last visit to admin (`src/lib/server/admin-sign-in.ts`).
+  `admin_sessions` keeps a hash of each browser's token and the account it signed in with, so
+  changing `ADMIN_EMAIL` ends that account's sign-ins. Sign out (`/admin/logout`) ends every
+  sign-in, in every browser, and goes back to the home page.
+- `src/lib/server/settings.ts` reads `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ADMIN_EMAIL`
+  when the app starts, and the app refuses to start without one.
+
 ## Deploy
 
 `.github/workflows/deploy.yml` deploys to Dokku on the server, as the other projects under
-dev.boyersoftware.com do (bboyer4806/dev). The deploy key can't set up the app's ports or its
-database, so those are set up once on the server, as root:
+dev.boyersoftware.com do (bboyer4806/dev). The deploy key can't set up the app's ports, its
+database or its settings, so those are set up once on the server, as root:
 
 ```sh
 dokku plugin:install https://github.com/dokku/dokku-postgres.git --name postgres   # if not installed yet
@@ -103,7 +135,19 @@ dokku apps:create ohiobreweries
 dokku ports:set ohiobreweries http:80:3000 https:443:3000
 dokku postgres:create ohiobreweries --image-version 18
 dokku postgres:link ohiobreweries ohiobreweries   # sets the app's DATABASE_URL
+dokku config:set ohiobreweries GOOGLE_CLIENT_ID='<client ID>' \
+  GOOGLE_CLIENT_SECRET='<client secret>' ADMIN_EMAIL='<your Google email>'
 ```
+
+The admin sign-in's OAuth client is set up once in
+[Google Cloud Console](https://console.cloud.google.com), as Meals' is:
+
+1. Create a project.
+2. Set up the OAuth consent screen: External, app name "Ohio Breweries", scopes `openid` and
+   `email`, publishing status "In production".
+3. Create an OAuth client ID of type "Web application" with these redirect URIs:
+   - `https://ohiobreweries.dev.boyersoftware.com/admin/login/google/callback`
+   - `http://localhost:5173/admin/login/google/callback`
 
 The app sets up its own tables when it starts. Load the breweries into them as root too ("Brewery
 import").
@@ -120,6 +164,14 @@ such as the Menu button, first waits for SvelteKit's route announcer, which appe
 `breweries.e2e.ts` uses the database directly. Each of its tests rolls back what it adds, so it
 leaves no rows behind, and the import's tests give it Open Brewery DB entries and a stand-in for
 the Census geocoder, so they don't need the network.
+
+`admin.e2e.ts` can't sign in to Google, so it writes sign-ins straight into the database, as
+Meals' tests do, and runs Google's way back to the site with a stand-in for Google's token
+endpoint. Signing out ends every sign-in, so its tests share a lock that keeps them from running at
+the same time. `playwright.config.ts` gives the app and the tests stand-in Google settings.
+
+Tests that use the database get it from the `sql` fixture (`tests/e2e/fixtures.ts`): the app's own
+connection, which the test files a worker runs share, so it's closed when the worker finishes.
 
 ## Workflow
 

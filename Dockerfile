@@ -13,7 +13,7 @@ RUN npm run build && npm prune --omit=dev
 FROM node:24-slim
 WORKDIR /app
 ENV NODE_ENV=production
-# DATABASE_URL is set on the server, where the database is linked to the app (AGENTS.md, "Deploy").
+# DATABASE_URL and the admin sign-in's settings are set on the server (AGENTS.md, "Deploy").
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
