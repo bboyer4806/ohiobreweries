@@ -4,7 +4,7 @@ The Ohio Breweries website, a SvelteKit 3 app (Svelte 5, TypeScript) with a Post
 runs at https://ohiobreweries.dev.boyersoftware.com. So far it has the site's layout and look, a
 placeholder home page, a health page, its breweries' records with an import that loads them from
 public data, and an admin area that only the site owner can sign in to, with Google, where they
-add, edit and close breweries.
+add, edit and close breweries, and write, preview, publish and delete blog posts.
 
 ## Development
 
@@ -76,6 +76,10 @@ to an existing compatible Chromium (see `playwright.config.ts`).
   have an address yet.
 - `src/lib/breweries.ts` is what the server and the pages in the browser share about breweries:
   their statuses and the names the site gives them, `imageUrl()`, and admin's form's fields.
+- `posts` holds the blog's posts: title, body, written in Markdown, status (`draft` or
+  `published`), publish date (`published_on`), and an optional cover image, stored in the row with
+  its media type. A published post has its date and its body. `src/lib/posts.ts` is what the server
+  and the pages in the browser share about them.
 - `src/params.ts` holds the routes' parameter matchers: `[id=id]` matches a row's id and gives it
   to the route as a number.
 - `/healthz` is the health page: it answers 200 with "Database connected" once the database answers
@@ -110,7 +114,7 @@ position when Open Brewery DB has none, so the import needs to reach `api.openbr
 
 Admin is every page under `/admin`, and only the site owner can sign in to it, with Google, as
 Meals does (bboyer4806/meals). `/admin` itself links to each part of the site the owner manages:
-breweries ("Managing breweries"), and blog posts once OBW-6 adds them.
+breweries ("Managing breweries") and blog posts ("Writing blog posts").
 
 - `src/hooks.server.ts` sends a browser that isn't signed in from any admin route to the login
   page, `/admin/login`. It checks the route rather than the address, and covers form actions and
@@ -147,8 +151,8 @@ with what to fix.
   needs to reach `geocoding.geo.census.gov` too. A map position entered in the form is used as it
   is, with the geocoder finding its county, for an address the geocoder can't find or misplaces.
 - The browser shrinks an image to a JPEG of at most 1000 pixels on its longest side before sending
-  it, under 300 KB for a detailed photo: on the server, adapter-node takes requests of up to 512 KB
-  (`BODY_SIZE_LIMIT`). The server takes only JPEGs.
+  it (`src/lib/images.ts`), under 300 KB for a detailed photo: on the server, adapter-node takes
+  requests of up to 512 KB (`BODY_SIZE_LIMIT`). The server takes only JPEGs.
 - `/breweries/[id]/image` is a brewery's image, for anyone: admin's form, and the map card and the
   list. Pages ask for it at `imageUrl()`, whose hash changes with the image, so a page shows a new
   image without a reload. It's `no-cache` with an ETag, so a browser checks each time it shows
@@ -160,6 +164,29 @@ with what to fix.
   SvelteKit's reset after saving would empty them. A `<select>` takes its value from the select's
   `value`, not each option's `selected`, which Chromium can let move the selection when a save
   fails.
+
+## Writing blog posts
+
+`/admin/blog` lists every post, drafts included, newest first. `/admin/blog/new` writes one, then
+goes on to the new post's page, `/admin/blog/[id]`, which edits it with the same form
+(`src/lib/PostForm.svelte`) and stays on the page after saving, as the brewery form does.
+`src/lib/server/post-form.ts` checks the form and saves it.
+
+- A new post is a draft, which is only in admin. The public blog shows only published posts, under
+  their publish dates, once OBW-12 builds it.
+- Publishing a post without a publish date gives it today's, in Ohio. A published post needs its
+  body, and its date can't be later than today: there's no scheduling, so a post is on the blog as
+  soon as it's published. Set back to a draft, a post keeps its date.
+- Preview, `/admin/blog/[id]/preview`, shows a post as it was last saved, drafts included, as the
+  blog shows it: with `src/lib/BlogPost.svelte`, for OBW-12's pages to use too.
+- `src/lib/server/markdown.ts` makes a post's Markdown into HTML with markdown-it. Its defaults show
+  HTML written in a post as text, and make links only of addresses that can't run code. An image
+  in the body shows only if it's on the site, as the Content Security Policy allows.
+- A post's cover image is shrunk in the browser as a brewery's image is. `/admin/blog/[id]/cover`
+  serves it, for admin's form and preview only, as no draft's cover may be public: the public blog
+  will need its own address for published posts' covers.
+- Delete post, on a post's page, asks to be sure first, then deletes it for good
+  (`/admin/blog/[id]/delete`).
 
 ## Deploy
 
@@ -197,12 +224,14 @@ CI's database is Postgres 18 too, so the tests run on the same major as the site
 Tests are `tests/e2e/*.e2e.ts`, run by Playwright against the production build. The app can
 finish starting after a page's `load` event, so a test that clicks something JavaScript handles,
 such as the Menu button, first waits for SvelteKit's route announcer, which appears once it has:
-`await expect(page.locator('#svelte-announcer')).toBeAttached()`.
+`await expect(page.locator('#svelte-announcer')).toBeAttached()`, or `started()` in
+`tests/e2e/fixtures.ts`.
 
 `breweries.e2e.ts` uses the database directly. Each of its tests rolls back what it adds, so it
-leaves no rows behind. The import's tests give it Open Brewery DB entries and a stand-in for the
-Census geocoder, and the tests of admin's form give it forms and a stand-in too, so they don't
-need the network.
+leaves no rows behind (`inRolledBackTransaction()` in `tests/e2e/fixtures.ts`). The import's tests
+give it Open Brewery DB entries and a stand-in for the Census geocoder, and the tests of admin's
+form give it forms and a stand-in too, so they don't need the network. `posts.e2e.ts` does the same
+for blog posts: their schema, admin's form for them, and their Markdown.
 
 `admin.e2e.ts` can't sign in to Google, so it writes sign-ins straight into the database
 (`signIn()` in `tests/e2e/fixtures.ts`), as Meals' tests do, and runs Google's way back to the site
@@ -213,6 +242,8 @@ the app and the tests stand-in Google settings.
 `admin-breweries.e2e.ts` uses admin's brewery pages, signed in, and deletes the breweries it adds,
 whose names start with "Admin Test". The site's server finds addresses with the real Census
 geocoder, so these tests never change where a brewery is; `breweries.e2e.ts` tests that.
+`admin-blog.e2e.ts` uses admin's blog pages the same way, and deletes the posts it adds, whose
+titles start with "Admin Test".
 
 Tests that use the database get it from the `sql` fixture (`tests/e2e/fixtures.ts`): the app's own
 connection, which the test files a worker runs share, so it's closed when the worker finishes.

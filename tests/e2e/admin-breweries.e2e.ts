@@ -1,6 +1,5 @@
-import type { Page } from '@playwright/test';
 import type postgres from 'postgres';
-import { expect, signIn, test } from './fixtures.ts';
+import { expect, signIn, started, test } from './fixtures.ts';
 
 // Admin's brewery pages, signed in. Signing out ends every sign-in, so these tests share
 // admin.e2e.ts's lock, and each deletes the sign-ins and the breweries it leaves. The site's server
@@ -35,11 +34,6 @@ async function addBrewery(
 		insert into breweries ${sql(brewery(fields))} returning id
 	`;
 	return id;
-}
-
-/** Waits for the app to start, so the page's forms and search work in the browser */
-async function started(page: Page) {
-	await expect(page.locator('#svelte-announcer')).toBeAttached();
 }
 
 test('signed out, the brewery pages go to the login page, and saving changes nothing', async ({
