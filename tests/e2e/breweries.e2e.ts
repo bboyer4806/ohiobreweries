@@ -1,18 +1,15 @@
-import { expect, test } from '@playwright/test';
 import type postgres from 'postgres';
-import { db } from '#lib/server/db.ts';
 import { formatReport, importBreweries, type Geocoder } from '#lib/server/import-breweries.ts';
 import type { OpenBreweryDbEntry } from '#lib/server/openbrewerydb.ts';
-import { migrate } from '#lib/server/schema.ts';
+import { expect, test } from './fixtures.ts';
 
-// These tests use the database directly, so they set up its schema themselves rather than count on
-// the app having done it, and each rolls its changes back.
-const sql = db();
-test.beforeAll(() => migrate(sql));
-test.afterAll(() => sql.end());
+// These tests use the database directly, and each rolls its changes back.
 
 /** Runs a test's queries in a transaction it then rolls back, so the test leaves no rows behind */
-async function inRolledBackTransaction(queries: (tx: postgres.TransactionSql) => Promise<void>) {
+async function inRolledBackTransaction(
+	sql: postgres.Sql,
+	queries: (tx: postgres.TransactionSql) => Promise<void>
+) {
 	const rollback = new Error('Rolled back');
 	try {
 		await sql.begin(async (tx) => {
@@ -24,8 +21,8 @@ async function inRolledBackTransaction(queries: (tx: postgres.TransactionSql) =>
 	}
 }
 
-test('a brewery holds every field the map, list and admin need', async () => {
-	await inRolledBackTransaction(async (tx) => {
+test('a brewery holds every field the map, list and admin need', async ({ sql }) => {
+	await inRolledBackTransaction(sql, async (tx) => {
 		const brewery = {
 			name: 'Test Brewing',
 			street: '1 High St',
@@ -56,8 +53,10 @@ test('a brewery holds every field the map, list and admin need', async () => {
 	});
 });
 
-test('an open brewery needs its location, but one coming soon may not have one yet', async () => {
-	await inRolledBackTransaction(async (tx) => {
+test('an open brewery needs its location, but one coming soon may not have one yet', async ({
+	sql
+}) => {
+	await inRolledBackTransaction(sql, async (tx) => {
 		await tx`
 			insert into breweries (name, city, status) values ('Someday Brewing', 'Akron', 'coming soon')
 		`;
@@ -95,7 +94,9 @@ function entry(
 
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 
-test('the import adds breweries, reports why it skips any, and never adds one twice', async () => {
+test('the import adds breweries, reports why it skips any, and never adds one twice', async ({
+	sql
+}) => {
 	const entries = [
 		entry({
 			id: id(1),
@@ -131,7 +132,7 @@ test('the import adds breweries, reports why it skips any, and never adds one tw
 		})
 	];
 
-	await inRolledBackTransaction(async (tx) => {
+	await inRolledBackTransaction(sql, async (tx) => {
 		const imported = async () => [
 			...(await tx`
 				select b.name, b.street, b.city, b.county, c.region, b.latitude, b.longitude, b.website,
@@ -220,7 +221,7 @@ test('the import adds breweries, reports why it skips any, and never adds one tw
 	});
 });
 
-test('the import stops at an Open Brewery DB type it has no rule for', async () => {
+test('the import stops at an Open Brewery DB type it has no rule for', async ({ sql }) => {
 	const garden = entry({ id: id(9), name: 'Garden Brewing', brewery_type: 'beergarden' });
 	await expect(importBreweries(sql, [garden], geocoder)).rejects.toThrow(
 		`The import has no rule for Open Brewery DB's type "beergarden" (Garden Brewing)`

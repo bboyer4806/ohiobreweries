@@ -64,6 +64,16 @@ const steps = [
 		check (status <> 'open' or street is not null),
 		check ((image is null) = (image_type is null))
 	);
+	`,
+	// OBW-4: the owner's sign-ins to admin (admin-sign-in.ts).
+	`
+	-- One row for each browser signed in, found by the SHA-256 hash of the token in its cookie. The
+	-- Google account it signed in with is kept, so changing ADMIN_EMAIL ends that account's sign-ins.
+	create table admin_sessions (
+		token_hash bytea primary key,
+		email text not null,
+		expires_at timestamptz not null
+	);
 	`
 ];
 
