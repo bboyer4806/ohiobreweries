@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto';
-import type { BrowserContext } from '@playwright/test';
 import { isRedirect } from '@sveltejs/kit';
-import { startSession } from '#lib/server/admin-sign-in.ts';
 import { settings } from '#lib/server/settings.ts';
 import { GET as googleCallback } from '../../src/routes/admin/login/google/callback/+server.ts';
-import { expect, test } from './fixtures.ts';
+import { expect, SESSION_COOKIE, signIn, test } from './fixtures.ts';
 
 // Signing out ends every sign-in to admin, so these tests share a lock that keeps them from running
 // at the same time, and each deletes the sign-ins it leaves. They can't sign in to Google, so they
@@ -14,23 +12,6 @@ test.describe.configure({ lock: 'admin_sessions' });
 test.afterEach(async ({ sql }) => {
 	await sql`delete from admin_sessions`;
 });
-
-// The tests' server answers over http, so the sign-in's cookies have their plain names.
-const SESSION_COOKIE = 'admin_session';
-
-/** Signs a browser in, as the callback does, with a sign-in written straight into the database */
-async function signIn(context: BrowserContext, email = settings().adminEmail) {
-	const { token, expires } = await startSession(email);
-	await context.addCookies([
-		{
-			name: SESSION_COOKIE,
-			value: token,
-			domain: 'localhost',
-			path: '/',
-			expires: expires.getTime() / 1000
-		}
-	]);
-}
 
 test('signed out, every admin page goes to the login page', async ({ page }) => {
 	// /%61dmin is /admin with a letter encoded, which SvelteKit decodes to the admin page.

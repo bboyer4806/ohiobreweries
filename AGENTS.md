@@ -3,7 +3,8 @@
 The Ohio Breweries website, a SvelteKit 3 app (Svelte 5, TypeScript) with a Postgres database. It
 runs at https://ohiobreweries.dev.boyersoftware.com. So far it has the site's layout and look, a
 placeholder home page, a health page, its breweries' records with an import that loads them from
-public data, and an admin area that only the site owner can sign in to, with Google.
+public data, and an admin area that only the site owner can sign in to, with Google, where they
+add, edit and close breweries.
 
 ## Development
 
@@ -73,6 +74,10 @@ to an existing compatible Chromium (see `playwright.config.ts`).
   88 counties in one of five regions, which are Ohio EPA's five districts. An open brewery has its
   full location (street, county and map position), as the map shows it; one coming soon may not
   have an address yet.
+- `src/lib/breweries.ts` is what the server and the pages in the browser share about breweries:
+  their statuses and the names the site gives them, `imageUrl()`, and admin's form's fields.
+- `src/params.ts` holds the routes' parameter matchers: `[id=id]` matches a row's id and gives it
+  to the route as a number.
 - `/healthz` is the health page: it answers 200 with "Database connected" once the database answers
   a query, and fails if it doesn't. Dokku checks it before it switches traffic to a new version
   (`app.json`), and the deploy checks it after.
@@ -91,6 +96,8 @@ position when Open Brewery DB has none, so the import needs to reach `api.openbr
   open brewery with no street address, or one the geocoder can't place in Ohio; and any brewery it
   added before, so running it again adds no duplicates and never changes a brewery edited since.
   Breweries in planning come in as coming soon, and closed ones as closed.
+- It knows the breweries it added by their Open Brewery DB id, which a brewery added in admin
+  doesn't have. If Open Brewery DB later lists one of those, the import adds it a second time.
 - It stops at an Open Brewery DB type it has no rule for. The API also lists taprooms, beer gardens
   and cideries, none in Ohio so far, so a new kind of entry gets a decision instead of a guess: add
   it to `types` in `src/lib/server/import-breweries.ts`.
@@ -102,8 +109,8 @@ position when Open Brewery DB has none, so the import needs to reach `api.openbr
 ## Admin sign-in
 
 Admin is every page under `/admin`, and only the site owner can sign in to it, with Google, as
-Meals does (bboyer4806/meals). `/admin` itself is a placeholder until managing breweries (OBW-5)
-and blog posts (OBW-6) arrive.
+Meals does (bboyer4806/meals). `/admin` itself links to each part of the site the owner manages:
+breweries ("Managing breweries"), and blog posts once OBW-6 adds them.
 
 - `src/hooks.server.ts` sends a browser that isn't signed in from any admin route to the login
   page, `/admin/login`. It checks the route rather than the address, and covers form actions and
@@ -122,6 +129,37 @@ and blog posts (OBW-6) arrive.
   sign-in, in every browser, and goes back to the home page.
 - `src/lib/server/settings.ts` reads `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ADMIN_EMAIL`
   when the app starts, and the app refuses to start without one.
+
+## Managing breweries
+
+`/admin/breweries` lists every brewery, whatever its status, and searches them by name or city as
+the owner types. Each links to its own page, `/admin/breweries/[id]`, whose form edits every field
+and stays on the page after saving. `/admin/breweries/new` adds one with the same form
+(`src/lib/BreweryForm.svelte`), then goes on to the new brewery's page.
+`src/lib/server/brewery-form.ts` checks the form and saves it, and a form it can't save comes back
+with what to fix.
+
+- Closing a brewery is setting its status to closed. The public map and list show only open
+  breweries, once OBW-7 and OBW-11 build them. There's no deleting a brewery: the import would add
+  an imported one back.
+- The Census geocoder finds a brewery's map position and county from its street address when it's
+  added, when its address changes, and when its map position is cleared from the form, so the app
+  needs to reach `geocoding.geo.census.gov` too. A map position entered in the form is used as it
+  is, with the geocoder finding its county, for an address the geocoder can't find or misplaces.
+- The browser shrinks an image to a JPEG of at most 1000 pixels on its longest side before sending
+  it, under 300 KB for a detailed photo: on the server, adapter-node takes requests of up to 512 KB
+  (`BODY_SIZE_LIMIT`). The server takes only JPEGs.
+- `/breweries/[id]/image` is a brewery's image, for anyone: admin's form, and the map card and the
+  list. Pages ask for it at `imageUrl()`, whose hash changes with the image, so a page shows a new
+  image without a reload. It's `no-cache` with an ETag, so a browser checks each time it shows
+  the image and gets a 304 while it hasn't changed.
+- No page is built ahead of time: each reads the database when it's asked for, so a saved change
+  shows on the site at once, without a deploy.
+- A form that stays on its page after saving, as the brewery form does, saves with
+  `update({ reset: false })`: Svelte removes the fields' default values once the page starts, so
+  SvelteKit's reset after saving would empty them. A `<select>` takes its value from the select's
+  `value`, not each option's `selected`, which Chromium can let move the selection when a save
+  fails.
 
 ## Deploy
 
@@ -162,13 +200,19 @@ such as the Menu button, first waits for SvelteKit's route announcer, which appe
 `await expect(page.locator('#svelte-announcer')).toBeAttached()`.
 
 `breweries.e2e.ts` uses the database directly. Each of its tests rolls back what it adds, so it
-leaves no rows behind, and the import's tests give it Open Brewery DB entries and a stand-in for
-the Census geocoder, so they don't need the network.
+leaves no rows behind. The import's tests give it Open Brewery DB entries and a stand-in for the
+Census geocoder, and the tests of admin's form give it forms and a stand-in too, so they don't
+need the network.
 
-`admin.e2e.ts` can't sign in to Google, so it writes sign-ins straight into the database, as
-Meals' tests do, and runs Google's way back to the site with a stand-in for Google's token
-endpoint. Signing out ends every sign-in, so its tests share a lock that keeps them from running at
-the same time. `playwright.config.ts` gives the app and the tests stand-in Google settings.
+`admin.e2e.ts` can't sign in to Google, so it writes sign-ins straight into the database
+(`signIn()` in `tests/e2e/fixtures.ts`), as Meals' tests do, and runs Google's way back to the site
+with a stand-in for Google's token endpoint. Signing out ends every sign-in, so every test that
+signs in shares a lock that keeps them from running at the same time. `playwright.config.ts` gives
+the app and the tests stand-in Google settings.
+
+`admin-breweries.e2e.ts` uses admin's brewery pages, signed in, and deletes the breweries it adds,
+whose names start with "Admin Test". The site's server finds addresses with the real Census
+geocoder, so these tests never change where a brewery is; `breweries.e2e.ts` tests that.
 
 Tests that use the database get it from the `sql` fixture (`tests/e2e/fixtures.ts`): the app's own
 connection, which the test files a worker runs share, so it's closed when the worker finishes.

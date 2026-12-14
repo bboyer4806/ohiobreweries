@@ -14,6 +14,12 @@ export interface Location {
 	county: string;
 }
 
+/** Finds where breweries are: this module's functions, or a stand-in in tests */
+export interface Geocoder {
+	locate(address: string): Promise<Location | null>;
+	countyAt(latitude: number, longitude: number): Promise<string | null>;
+}
+
 // The counties a place is in. A point outside the US has none, not even an empty list.
 interface Geographies {
 	Counties?: { BASENAME: string; STATE: string }[];
