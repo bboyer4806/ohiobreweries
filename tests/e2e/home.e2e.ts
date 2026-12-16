@@ -80,11 +80,23 @@ test('the map pins each open brewery on Ohio, and no closed brewery or one comin
 		const at = middle(await bounds(pin));
 		expect(at.x).toBeCloseTo(box.x + (x / width) * box.width, 0);
 		expect(at.y).toBeCloseTo(box.y + (y / height) * box.height, 0);
-		const under = await page.evaluate(
-			({ x, y }) => document.elementFromPoint(x, y)?.classList.contains('land'),
-			at
-		);
-		expect(under).toBe(true);
+		const landUnder = (point: { x: number; y: number }) =>
+			page.evaluate(
+				({ x, y }) => document.elementFromPoint(x, y)?.classList.contains('land'),
+				point
+			);
+		expect(await landUnder(at)).toBe(true);
+
+		// Zoomed in, around the map's middle, the pin stays at the brewery, and keeps its size.
+		await started(page);
+		const size = (await bounds(pin)).width;
+		await map.getByRole('button', { name: 'Zoom in' }).click();
+		const moved = await bounds(map);
+		const zoomedAt = middle(await bounds(pin));
+		expect(zoomedAt.x - moved.x).toBeCloseTo(2 * (at.x - box.x) - box.width / 2, 0);
+		expect(zoomedAt.y - moved.y).toBeCloseTo(2 * (at.y - box.y) - box.height / 2, 0);
+		expect((await bounds(pin)).width).toBeCloseTo(size, 0);
+		expect(await landUnder(zoomedAt)).toBe(true);
 	} finally {
 		await sql`delete from breweries where id in ${sql(added.map(({ id }) => id))}`;
 	}
@@ -175,6 +187,12 @@ test.describe('on a phone', () => {
 			await cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
 		}
 		const { x, y } = middle(box);
+
+		// At its widest, pinching two fingers together zooms out no further.
+		await touch('touchStart', { x: x - 90, y }, { x: x + 90, y });
+		await touch('touchMove', { x: x - 30, y }, { x: x + 30, y });
+		await touch('touchEnd');
+		expect(await ohioOn(map, land)).toEqual(widest);
 
 		// Spreading two fingers to three times as far apart zooms Ohio to three times the size.
 		await touch('touchStart', { x: x - 30, y }, { x: x + 30, y });
