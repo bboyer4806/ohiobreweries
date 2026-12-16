@@ -9,25 +9,9 @@ import {
 import type { Geocoder, Location } from '#lib/server/census.ts';
 import { formatReport, importBreweries } from '#lib/server/import-breweries.ts';
 import type { OpenBreweryDbEntry } from '#lib/server/openbrewerydb.ts';
-import { expect, test } from './fixtures.ts';
+import { expect, inRolledBackTransaction, test } from './fixtures.ts';
 
 // These tests use the database directly, and each rolls its changes back.
-
-/** Runs a test's queries in a transaction it then rolls back, so the test leaves no rows behind */
-async function inRolledBackTransaction(
-	sql: postgres.Sql,
-	queries: (tx: postgres.TransactionSql) => Promise<void>
-) {
-	const rollback = new Error('Rolled back');
-	try {
-		await sql.begin(async (tx) => {
-			await queries(tx);
-			throw rollback;
-		});
-	} catch (error) {
-		if (error !== rollback) throw error;
-	}
-}
 
 test('a brewery holds every field the map, list and admin need', async ({ sql }) => {
 	await inRolledBackTransaction(sql, async (tx) => {

@@ -74,6 +74,24 @@ const steps = [
 		email text not null,
 		expires_at timestamptz not null
 	);
+	`,
+	// OBW-6: blog posts, which the owner writes in admin (post-form.ts).
+	`
+	-- A draft is only in admin. The blog shows published posts, under their publish dates, so a
+	-- published post has its date and its body.
+	create table posts (
+		id integer primary key generated always as identity,
+		title text not null,
+		-- Markdown (markdown.ts)
+		body text not null,
+		status text not null check (status in ('draft', 'published')),
+		published_on date,
+		-- The cover image itself, and its media type, such as image/jpeg.
+		cover bytea,
+		cover_type text,
+		check (status = 'draft' or (published_on is not null and body <> '')),
+		check ((cover is null) = (cover_type is null))
+	);
 	`
 ];
 

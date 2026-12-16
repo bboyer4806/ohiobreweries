@@ -1,11 +1,11 @@
-import { test as base, type BrowserContext } from '@playwright/test';
+import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
 import type postgres from 'postgres';
 import { startSession } from '#lib/server/admin-sign-in.ts';
 import { db } from '#lib/server/db.ts';
 import { migrate } from '#lib/server/schema.ts';
 import { settings } from '#lib/server/settings.ts';
 
-export { expect } from '@playwright/test';
+export { expect };
 
 // The tests' server answers over http, so the sign-in's cookies have their plain names.
 export const SESSION_COOKIE = 'admin_session';
@@ -26,6 +26,35 @@ export async function signIn(context: BrowserContext, email = settings().adminEm
 			expires: expires.getTime() / 1000
 		}
 	]);
+}
+
+/** Waits for the app to start, so the page's forms and buttons work in the browser */
+export async function started(page: Page) {
+	await expect(page.locator('#svelte-announcer')).toBeAttached();
+}
+
+/** Runs a test's queries in a transaction it then rolls back, so the test leaves no rows behind */
+export async function inRolledBackTransaction(
+	sql: postgres.Sql,
+	queries: (tx: postgres.TransactionSql) => Promise<void>
+) {
+	const rollback = new Error('Rolled back');
+	try {
+		await sql.begin(async (tx) => {
+			await queries(tx);
+			throw rollback;
+		});
+	} catch (error) {
+		if (error !== rollback) throw error;
+	}
+}
+
+/** Today's date in Ohio, YYYY-MM-DD, worked out by the database rather than the app */
+export async function todayInOhio(sql: postgres.Sql): Promise<string> {
+	const [{ today }] = await sql<[{ today: string }]>`
+		select (now() at time zone 'America/New_York')::date::text as today
+	`;
+	return today;
 }
 
 /**
