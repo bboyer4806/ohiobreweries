@@ -31,8 +31,8 @@ export default defineConfig({
 	},
 	webServer: {
 		command: `npm run build && npx vite preview --port ${port} --strictPort`,
-		// The home page rather than /healthz, which needs the database: if the database is down, the
-		// /healthz test fails and says so, instead of the server never counting as started.
+		// The app doesn't start without its database (src/hooks.server.ts), so any page answers once
+		// it has.
 		url: `http://localhost:${port}/`,
 		reuseExistingServer: false,
 		timeout: 180_000
