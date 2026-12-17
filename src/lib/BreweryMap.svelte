@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { select } from 'd3-selection';
+	import { pointer, select } from 'd3-selection';
 	import { zoom, zoomIdentity } from 'd3-zoom';
 	import { height, outline, position, width } from '#lib/ohio-map.ts';
+	import { GROUP_SIZE, PIN_SIZE, groupPins, isPin, type Group } from '#lib/pin-groups.ts';
 
 	interface Props {
 		/** The breweries to pin to the map, at their map positions */
@@ -18,7 +19,8 @@
 
 	// How far the map is zoomed in and panned, as d3-zoom keeps it: scaled by k, then moved by x and
 	// y, in the map's units. It zooms out no further than all of Ohio, and pans no further than the
-	// map's edges, so Ohio never leaves the map.
+	// map's edges, so Ohio never leaves the map. A click that moves the mouse a few pixels is still a
+	// click, on a group, rather than a drag.
 	let transform = $state.raw(zoomIdentity);
 	const zooming = zoom<SVGSVGElement, unknown>()
 		.scaleExtent([1, MAX_ZOOM])
@@ -26,6 +28,7 @@
 			[0, 0],
 			[width, height]
 		])
+		.clickDistance(3)
 		.on('zoom', (event) => (transform = event.transform));
 
 	let svg: SVGSVGElement;
@@ -35,17 +38,52 @@
 		select(element).call(zooming);
 	}
 
-	// Each pin's place on the map at its widest, as a percentage of the map's width and height.
+	// Each brewery's pin, at its place on the map.
 	const pins = $derived(
 		breweries.map(({ id, name, latitude, longitude }) => {
 			const [x, y] = position(latitude, longitude);
-			return { id, name, left: (x / width) * 100, top: (y / height) * 100 };
+			return { id, name, x, y };
 		})
 	);
 
-	// The pins' layer zooms and pans as the map does. It's the map's size, so the map's units are
-	// percentages of it. Each pin undoes the layer's scale, so pins keep their size.
-	const pinsTransform = $derived.by(() => {
+	// How wide the map is on the page, in CSS pixels, and how many rem each of its units is at its
+	// widest. Markers keep their size in rem as the map zooms, so which would overlap depends on it.
+	// Only the browser knows how wide the map is, so markers show once the page starts there.
+	let mapWidth = $state(0);
+	const remPerUnit = $derived(
+		mapWidth && mapWidth / parseFloat(getComputedStyle(document.documentElement).fontSize) / width
+	);
+
+	// The markers at each level of zoom, and at the map's: those of the level it has zoomed in to.
+	const levels = $derived(remPerUnit ? groupPins(pins, MAX_ZOOM, remPerUnit) : []);
+	const markers = $derived(levels.findLast(({ zoom }) => zoom <= transform.k)?.markers ?? []);
+
+	/**
+	 * Zooms in on a group, with it in the middle of the map: twice as far, or as far as it takes to
+	 * split the group, though d3-zoom zooms no further than MAX_ZOOM
+	 */
+	function zoomInOn(group: Group) {
+		const map = select(svg);
+		zooming.scaleTo(map, Math.max(2 * transform.k, group.splitsAt));
+		zooming.translateTo(map, group.x, group.y);
+	}
+
+	/**
+	 * Zooms in on the group under a click on the map, if there's one. Clicks go through the markers,
+	 * as drags do, so the map finds the group under one itself.
+	 */
+	function clicked(event: MouseEvent) {
+		const [x, y] = transform.invert(pointer(event, svg));
+		const reach = GROUP_SIZE / 2 / (remPerUnit * transform.k);
+		const group = markers.find(
+			(marker): marker is Group => !isPin(marker) && Math.hypot(marker.x - x, marker.y - y) <= reach
+		);
+		if (group) zoomInOn(group);
+	}
+
+	// The markers' layer zooms and pans as the map does. It's the map's size, so the map's units are
+	// percentages of it. Each marker undoes the layer's scale, so markers keep their size.
+	const markersTransform = $derived.by(() => {
 		const { x, y, k } = transform;
 		return `translate(${(x / width) * 100}%, ${(y / height) * 100}%) scale(${k})`;
 	});
@@ -55,9 +93,24 @@
 	const outlineId = `${uid}-ohio`;
 </script>
 
-<!-- Ohio alone, drawn from its outline rather than map tiles, with a pin for each brewery. -->
-<div class="map" role="group" aria-label="Map of Ohio's breweries" style:--ratio={width / height}>
-	<svg viewBox="0 0 {width} {height}" aria-hidden="true" bind:this={svg} {@attach zoomable}>
+<!-- Ohio alone, drawn from its outline rather than map tiles, with a pin for each brewery, or a
+	group of them where they would overlap. -->
+<div
+	class="map"
+	role="group"
+	aria-label="Map of Ohio's breweries"
+	style:--ratio={width / height}
+	style:--pin-size="{PIN_SIZE}rem"
+	style:--group-size="{GROUP_SIZE}rem"
+	bind:clientWidth={mapWidth}
+>
+	<svg
+		viewBox="0 0 {width} {height}"
+		aria-hidden="true"
+		bind:this={svg}
+		{@attach zoomable}
+		onclick={clicked}
+	>
 		<defs>
 			<path id={outlineId} d={outline} vector-effect="non-scaling-stroke" />
 		</defs>
@@ -68,15 +121,26 @@
 		/>
 		<use href="#{outlineId}" class="land" transform={transform.toString()} />
 	</svg>
-	<div class="pins" style:transform={pinsTransform} style:--zoom={transform.k}>
-		{#each pins as pin (pin.id)}
-			<span
-				class="pin"
-				role="img"
-				aria-label={pin.name}
-				style:left="{pin.left}%"
-				style:top="{pin.top}%"
-			></span>
+	<div class="markers" style:transform={markersTransform} style:--zoom={transform.k}>
+		{#each markers as marker (marker)}
+			{#if isPin(marker)}
+				<span
+					class="pin"
+					role="img"
+					aria-label={marker.name}
+					style:left="{(marker.x / width) * 100}%"
+					style:top="{(marker.y / height) * 100}%"
+				></span>
+			{:else}
+				<button
+					type="button"
+					class="group"
+					aria-label="{marker.breweries} breweries"
+					style:left="{(marker.x / width) * 100}%"
+					style:top="{(marker.y / height) * 100}%"
+					onclick={() => zoomInOn(marker)}>{marker.breweries}</button
+				>
+			{/if}
 		{/each}
 	</div>
 	<div class="zoom">
@@ -131,24 +195,47 @@
 		stroke-linejoin: round;
 	}
 
-	.pins {
+	.markers {
 		position: absolute;
 		inset: 0;
 		transform-origin: 0 0;
-		/* Drags and the mouse wheel go through to the map. */
+		/* Drags, pinches, the mouse wheel and clicks go through to the map, which finds the group
+			under a click itself. A touch on a marker would be lost if the marker were gone before it
+			ended, as when a pinch splits its group. */
 		pointer-events: none;
 	}
 
-	/* Centered on its brewery, and undoing the layer's scale, so it keeps its size. */
-	.pin {
+	/* Copper, ringed in foam, then stout. Centered on its place, and undoing the layer's scale, so
+		it keeps its size, which pin-groups.ts sets. */
+	.pin,
+	.group {
 		position: absolute;
-		width: 0.875rem;
-		height: 0.875rem;
-		border: 2px solid var(--color-foam);
+		border: 1px solid var(--color-stout);
 		border-radius: 50%;
 		background: var(--color-copper);
-		box-shadow: 0 0 0 1px var(--color-stout);
+		box-shadow: inset 0 0 0 2px var(--color-foam);
 		transform: translate(-50%, -50%) scale(calc(1 / var(--zoom)));
+	}
+
+	.pin {
+		width: var(--pin-size);
+		height: var(--pin-size);
+	}
+
+	/* Bigger than a pin, with how many breweries it holds. */
+	.group {
+		width: var(--group-size);
+		height: var(--group-size);
+		padding: 0;
+		color: var(--color-foam);
+		font-size: 0.875rem;
+		font-weight: 700;
+		line-height: 1;
+	}
+
+	.group:focus-visible {
+		outline: 2px solid var(--color-stout);
+		outline-offset: 2px;
 	}
 
 	/* Bottom right, where West Virginia would be, so they cover none of Ohio at its widest. */

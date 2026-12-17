@@ -2,10 +2,11 @@ import type postgres from 'postgres';
 import { expect, signIn, started, test } from './fixtures.ts';
 
 // Admin's brewery pages, signed in. Signing out ends every sign-in, so these tests share
-// admin.e2e.ts's lock, and each deletes the sign-ins and the breweries it leaves. The site's server
-// finds addresses with the real Census geocoder, so these tests never change where a brewery is:
-// the database tests in breweries.e2e.ts cover that, with a stand-in for the geocoder.
-test.describe.configure({ lock: 'admin_sessions' });
+// admin.e2e.ts's lock, and each deletes the sign-ins and the breweries it leaves. Admin's list
+// counts every brewery, so they share home.e2e.ts's lock too, as its tests add breweries. The site's
+// server finds addresses with the real Census geocoder, so these tests never change where a brewery
+// is: the database tests in breweries.e2e.ts cover that, with a stand-in for the geocoder.
+test.describe.configure({ lock: ['admin_sessions', 'breweries'] });
 test.afterEach(async ({ sql }) => {
 	await sql`delete from admin_sessions`;
 	await sql`delete from breweries where name like 'Admin Test %'`;
