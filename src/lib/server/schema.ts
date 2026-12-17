@@ -92,6 +92,12 @@ const steps = [
 		check (status = 'draft' or (published_on is not null and body <> '')),
 		check ((cover is null) = (cover_type is null))
 	);
+	`,
+	// OBW-9: each brewery's image hash, for the home page's map cards (imageUrl()).
+	`
+	-- Postgres works it out when the image changes, rather than for every image each time the home
+	-- page loads. Null when there's no image.
+	alter table breweries add column image_hash text generated always as (md5(image)) stored;
 	`
 ];
 

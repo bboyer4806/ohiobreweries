@@ -2,10 +2,10 @@
 
 The Ohio Breweries website, a SvelteKit 3 app (Svelte 5, TypeScript) with a Postgres database. It
 runs at https://ohiobreweries.dev.boyersoftware.com. So far it has the site's layout and look, a
-home page with a map of Ohio that pins every open brewery, a health page, its breweries' records
-with an import that loads them from public data, and an admin area that only the site owner can
-sign in to, with Google, where they add, edit and close breweries, and write, preview, publish and
-delete blog posts.
+home page with a map of Ohio that pins every open brewery and shows a card for each, a health page,
+its breweries' records with an import that loads them from public data, and an admin area that
+only the site owner can sign in to, with Google, where they add, edit and close breweries, and
+write, preview, publish and delete blog posts.
 
 ## Development
 
@@ -71,12 +71,14 @@ to an existing compatible Chromium (see `playwright.config.ts`).
 - `breweries` holds each brewery: name, street, city, county, map position (`latitude`,
   `longitude`), website, phone, year opened, the `has_food`, `dog_friendly` and `kid_friendly`
   flags, status (`open`, `closed` or `coming soon`), a short `description`, and an optional image,
-  stored in the row with its media type. Its region is its county's: `counties` puts each of Ohio's
+  stored in the row with its media type and its hash (`image_hash`), which Postgres works out from
+  the image when it changes. Its region is its county's: `counties` puts each of Ohio's
   88 counties in one of five regions, which are Ohio EPA's five districts. An open brewery has its
   full location (street, county and map position), as the map shows it; one coming soon may not
   have an address yet.
 - `src/lib/breweries.ts` is what the server and the pages in the browser share about breweries:
-  their statuses and the names the site gives them, `imageUrl()`, and admin's form's fields.
+  their statuses and the names the site gives them, the map's breweries (`MapBrewery`),
+  `imageUrl()`, and admin's form's fields.
 - `posts` holds the blog's posts: title, body, written in Markdown, status (`draft` or
   `published`), publish date (`published_on`), and an optional cover image, stored in the row with
   its media type. A published post has its date and its body. `src/lib/posts.ts` is what the server
@@ -90,7 +92,8 @@ to an existing compatible Chromium (see `playwright.config.ts`).
 ## The map
 
 The home page's map (`src/lib/BreweryMap.svelte`) shows Ohio and nothing around it, with a pin for
-each open brewery at its map position, or a group of them where pins would overlap.
+each open brewery at its map position, or a group of them where pins would overlap, and the card of
+the brewery or group picked ("Cards").
 
 - It draws Ohio from the US Census Bureau's boundary of the state, rather than map tiles, so it
   needs nothing from another host. `src/lib/ohio-boundary.ts` is that boundary, Ohio's mainland and
@@ -101,8 +104,12 @@ each open brewery at its map position, or a group of them where pins would overl
   − buttons. It zooms from all of Ohio to 16 times as wide, and pans no further than the map's
   edges, so Ohio never leaves it.
 - The pins are in a layer over the map that moves with it but undoes its scale, so they keep their
-  size, and drags, pinches, the wheel and clicks go through them to the map. They don't show a
-  brewery's card yet (OBW-9).
+  size, and drags, pinches, the wheel, clicks and the mouse go through them to the map. The map
+  finds the marker under a click or the mouse itself, counting a quarter rem past its edge
+  (`REACH`), so a pin takes clicks and taps 1.5rem across, the least WCAG asks of a target. Each
+  marker is a button too, for the keyboard. The map clips them with `overflow: clip`: the browser
+  would scroll a box that's `hidden` to show a marker off the map that has the focus, moving the
+  whole map inside it.
 - Pins that would overlap combine into one group, which shows how many breweries it holds
   (`src/lib/pin-groups.ts`). Markers keep their size, so which would overlap depends on the zoom,
   and on how wide the map is on the page, which only the browser knows: markers show once the page
@@ -111,11 +118,33 @@ each open brewery at its map position, or a group of them where pins would overl
   zooming in splits groups into smaller groups, then single pins. At 16 times as wide, breweries
   less than about a kilometer apart on a phone, or half that on a computer, still group.
 - Clicking or tapping a group zooms in on it, to the map's middle: twice as far, or as far as it
-  takes to split it. The map finds the group under a click itself, as clicks go through the markers,
-  and a click that moves the mouse a few pixels still counts. Each group is a button, for the
-  keyboard.
+  takes to split it. A click that moves the mouse a few pixels still counts.
 - The map is as wide as the page, but no taller than the window less what's above it, so all of
   Ohio shows at once.
+
+### Cards
+
+A brewery's card (`src/lib/BreweryCard.svelte`) shows it at a glance: its image, name and city, how
+long it's been open (this year less the year it opened), an icon for each of food, dogs and kids
+that it welcomes, and links to its website and to directions in Google Maps, to its name and
+address. The links open in a new tab, so the map stays as it was.
+
+- Hovering a pin with the mouse opens its card. It stays open while the mouse is over the pin, the
+  card, or the box the two span, on its way to the card's links, and moving away closes it.
+- Clicking or tapping a pin, or pressing its button, opens its card until it's closed: with its
+  Close button, Escape, or a click or tap anywhere else.
+- A group that no zoom splits, such as breweries at one address, opens a card listing its
+  breweries, by name, instead of zooming in.
+- The card sits just past its marker: below it on the map's top half and above it on the bottom
+  half, centered on it but sliding along to stay inside the map, and scrolling if it's taller than
+  the room there. The map fits the window, so the card is on the screen. It moves with its marker,
+  and hides while the marker is off the map or in a group.
+- From the keyboard, the card takes the focus, with the map moved to the marker if it was off the
+  map. Escape and Close give the focus back to the marker.
+- The home page loads every open brewery's card with the page (`MapBrewery`), so a card opens at
+  once. A brewery's image comes at `imageUrl()`, with its `image_hash` column, so the page doesn't
+  hash every image each time it loads.
+- A brewery without an image has no image on its card. OBW-10 gives it a fallback.
 
 ## Brewery import
 
@@ -185,9 +214,9 @@ with what to fix.
   it (`src/lib/images.ts`), under 300 KB for a detailed photo: on the server, adapter-node takes
   requests of up to 512 KB (`BODY_SIZE_LIMIT`). The server takes only JPEGs.
 - `/breweries/[id]/image` is a brewery's image, for anyone: admin's form, and the map card and the
-  list. Pages ask for it at `imageUrl()`, whose hash changes with the image, so a page shows a new
-  image without a reload. It's `no-cache` with an ETag, so a browser checks each time it shows
-  the image and gets a 304 while it hasn't changed.
+  list. Pages ask for it at `imageUrl()`, whose hash, `image_hash`, changes with the image, so a
+  page shows a new image without a reload. It's `no-cache` with that hash as its ETag, so a browser
+  checks each time it shows the image and gets a 304 while it hasn't changed.
 - No page is built ahead of time: each reads the database when it's asked for, so a saved change
   shows on the site at once, without a deploy.
 - A form that stays on its page after saving, as the brewery form does, saves with
@@ -281,7 +310,10 @@ list counts every brewery, so `home.e2e.ts` and `admin-breweries.e2e.ts` share a
 Pins that would overlap group, so each test pins its breweries where no other brewery is for miles,
 and finds its markers by where they are, as other breweries can make groups of the same size. It
 pinches the map with touches sent through Chromium's DevTools protocol, as Playwright's touchscreen
-only taps, and checks that markers never overlap on a made-up Ohio of 300 breweries.
+only taps, and checks that markers never overlap on a made-up Ohio of 300 breweries. It opens cards
+with the mouse, taps and the keyboard, and checks that a card is next to its pin and on the screen
+for pins near each of the map's edges, on a computer and on a phone. Markers take no pointer
+events, so the tests move the mouse and tap at a marker's place rather than on its button.
 
 Tests that use the database get it from the `sql` fixture (`tests/e2e/fixtures.ts`): the app's own
 connection, which the test files a worker runs share, so it's closed when the worker finishes.

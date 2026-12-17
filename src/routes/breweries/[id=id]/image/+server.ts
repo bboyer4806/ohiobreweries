@@ -6,13 +6,13 @@ import type { RequestHandler } from './$types';
 // at imageUrl(), whose hash they ignore here. A browser checks with the site each time it shows
 // the image, so a new one shows at once, and gets a 304 without the image while it hasn't changed.
 export const GET: RequestHandler = async ({ params, request }) => {
-	const [found] = await db()<{ image: Buffer; image_type: string; hash: string }[]>`
-		select image, image_type, md5(image) as hash
+	const [found] = await db()<{ image: Buffer; image_type: string; image_hash: string }[]>`
+		select image, image_type, image_hash
 		from breweries
 		where id = ${params.id} and image is not null
 	`;
 	if (!found) error(404, 'Not found');
-	const etag = `"${found.hash}"`;
+	const etag = `"${found.image_hash}"`;
 	const headers = {
 		'cache-control': 'no-cache',
 		etag,
