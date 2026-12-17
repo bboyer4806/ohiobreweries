@@ -1,13 +1,16 @@
+import { createHash } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import type postgres from 'postgres';
+import { imageUrl } from '#lib/breweries.ts';
 import { height, position, width } from '#lib/ohio-map.ts';
 import { GROUP_SIZE, PIN_SIZE, groupPins, isPin, type Marker } from '#lib/pin-groups.ts';
 import { expect, started, test } from './fixtures.ts';
 
-// The home page's map of Ohio (BreweryMap.svelte). These tests add breweries, which admin's list
-// counts, so they share a lock with admin-breweries.e2e.ts. Pins that would overlap group, so each
-// test pins its breweries where no other brewery is for miles, and finds its markers by where they
-// are: other breweries in the database can make groups of the same size as a test's.
+// The home page's map of Ohio (BreweryMap.svelte), and its breweries' cards. These tests add
+// breweries, which admin's list counts, so they share a lock with admin-breweries.e2e.ts. Pins that
+// would overlap group, so each test pins its breweries where no other brewery is for miles, and
+// finds its markers by where they are: other breweries in the database can make groups of the same
+// size as a test's.
 test.describe.configure({ lock: 'breweries' });
 
 /** The map, Ohio's land on it, and its zoom buttons */
@@ -67,12 +70,26 @@ function onMap(map: Box, latitude: number, longitude: number): Point {
 	return { x: map.x + (x / width) * map.width, y: map.y + (y / height) * map.height };
 }
 
-/** Adds open breweries straight into the database, and returns their ids */
+/** What a brewery's card shows besides its name and city, which a test may give a brewery */
+type Details = Partial<{
+	website: string;
+	year_opened: number;
+	has_food: boolean;
+	dog_friendly: boolean;
+	kid_friendly: boolean;
+	image: Buffer;
+	image_type: string;
+}>;
+
+/**
+ * Adds open breweries straight into the database, and returns their ids. The breweries added
+ * together have the same fields.
+ */
 async function addOpen(
 	sql: postgres.Sql,
 	city: string,
 	county: string,
-	breweries: { name: string; latitude: number; longitude: number }[]
+	breweries: ({ name: string; latitude: number; longitude: number } & Details)[]
 ): Promise<number[]> {
 	const rows = breweries.map((brewery) => ({
 		...brewery,
@@ -122,6 +139,70 @@ async function groupAt(map: Locator, { x, y }: Point): Promise<Locator> {
 	return groups.nth(at);
 }
 
+/** How far a point is from a box, or 0 if it's in it */
+function distanceTo({ x, y }: Point, box: Box): number {
+	const dx = Math.max(box.x - x, 0, x - box.x - box.width);
+	const dy = Math.max(box.y - y, 0, y - box.y - box.height);
+	return Math.hypot(dx, dy);
+}
+
+/**
+ * Checks that a card is next to the pin at a point, without covering it, and fully on the screen:
+ * inside the map, which is on the screen, and the window
+ */
+async function expectNextTo(page: Page, card: Locator, pin: Point, map: Box) {
+	const box = await bounds(card);
+	// A pin is 1rem, 16 pixels, across. Its card starts just past its edge.
+	const gap = distanceTo(pin, box);
+	expect(gap, 'from the pin to its card').toBeGreaterThan(8);
+	expect(gap, 'from the pin to its card').toBeLessThan(16);
+	const window = page.viewportSize()!;
+	for (const area of [map, { x: 0, y: 0, ...window }]) {
+		expect(box.x).toBeGreaterThanOrEqual(area.x);
+		expect(box.y).toBeGreaterThanOrEqual(area.y);
+		expect(box.x + box.width).toBeLessThanOrEqual(area.x + area.width);
+		expect(box.y + box.height).toBeLessThanOrEqual(area.y + area.height);
+	}
+}
+
+/** A brewery near each of the map's edges, and its corners, where no brewery is for miles */
+const nearEdges = [
+	{ name: 'Map Test Northwest', latitude: 41.7, longitude: -84.79 },
+	{ name: 'Map Test Northeast', latitude: 41.93, longitude: -80.53 },
+	{ name: 'Map Test West', latitude: 40.8, longitude: -84.8 },
+	{ name: 'Map Test East', latitude: 39.77, longitude: -80.88 },
+	{ name: 'Map Test South', latitude: 38.42, longitude: -82.53 }
+];
+
+/**
+ * Opens the card of each brewery near the map's edges, with a click or tap on its pin, and checks
+ * that it's next to the pin and fully on the screen
+ */
+async function expectCardsOnScreen(
+	page: Page,
+	sql: postgres.Sql,
+	open: (pin: Point) => Promise<void>
+) {
+	const ids = await addOpen(sql, 'Edgeton', 'Franklin', nearEdges);
+	try {
+		await page.goto('/');
+		await started(page);
+		const { map } = parts(page);
+		const box = await bounds(map);
+		for (const { name } of nearEdges) {
+			const pin = middle(await bounds(map.getByRole('button', { name, exact: true })));
+			await open(pin);
+			const card = map.getByRole('dialog', { name });
+			await expect(card).toBeVisible();
+			await expectNextTo(page, card, pin, box);
+			await page.keyboard.press('Escape');
+			await expect(card).toBeHidden();
+		}
+	} finally {
+		await sql`delete from breweries where id in ${sql(ids)}`;
+	}
+}
+
 test('the map pins each open brewery on Ohio, and no closed brewery or one coming soon', async ({
 	page,
 	sql
@@ -138,10 +219,10 @@ test('the map pins each open brewery on Ohio, and no closed brewery or one comin
 		await expect(page).toHaveTitle('Ohio Breweries');
 		await expect(page.getByRole('heading', { level: 1, name: 'Ohio Breweries' })).toBeVisible();
 		const { map } = parts(page);
-		const pin = map.getByRole('img', { name: 'Map Test Open', exact: true });
+		const pin = map.getByRole('button', { name: 'Map Test Open', exact: true });
 		await expect(pin).toBeVisible();
-		await expect(map.getByRole('img', { name: 'Map Test Closed' })).toHaveCount(0);
-		await expect(map.getByRole('img', { name: 'Map Test Coming Soon' })).toHaveCount(0);
+		await expect(map.getByRole('button', { name: 'Map Test Closed' })).toHaveCount(0);
+		await expect(map.getByRole('button', { name: 'Map Test Coming Soon' })).toHaveCount(0);
 
 		// The pin is at the brewery's map position, and Ohio's land is under it.
 		const box = await bounds(map);
@@ -248,7 +329,7 @@ test('pins that would overlap group, zooming in splits them, and a click zooms i
 		const box = await bounds(map);
 		const widest = await ohioOn(map, land);
 		const center = middle(box);
-		const pins = breweries.map(({ name }) => map.getByRole('img', { name, exact: true }));
+		const pins = breweries.map(({ name }) => map.getByRole('button', { name, exact: true }));
 		const twoAndC = [
 			['2 breweries', '2'],
 			['Map Test Danville C', '']
@@ -293,6 +374,182 @@ test('pins that would overlap group, zooming in splits them, and a click zooms i
 	}
 });
 
+test("hovering a pin opens its card, and clicking keeps it open until it's closed", async ({
+	page,
+	sql
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	// A screenshot of the blank page is the brewery's image.
+	const image = await page.screenshot({ type: 'jpeg' });
+	const ids = await addOpen(sql, 'Frankfort', 'Ross', [
+		{
+			name: 'Map Test Card',
+			latitude: 39.45,
+			longitude: -83.25,
+			website: 'https://card.example/',
+			year_opened: new Date().getFullYear() - 12,
+			has_food: true,
+			dog_friendly: true,
+			kid_friendly: false,
+			image,
+			image_type: 'image/jpeg'
+		}
+	]);
+	try {
+		await page.goto('/');
+		await started(page);
+		const { map } = parts(page);
+		const box = await bounds(map);
+		const pin = map.getByRole('button', { name: 'Map Test Card', exact: true });
+		const at = middle(await bounds(pin));
+		const card = map.getByRole('dialog', { name: 'Map Test Card' });
+		await expect(card).toHaveCount(0);
+
+		// Hovering the pin opens its card, next to it.
+		await page.mouse.move(at.x, at.y);
+		await expect(card).toBeVisible();
+		await expectNextTo(page, card, at, box);
+
+		// The card shows the brewery's image, name and city, how long it's been open, and what it
+		// offers: food and dogs, but not kids.
+		const photo = card.locator('img');
+		const hash = createHash('md5').update(image).digest('hex');
+		await expect(photo).toHaveAttribute('src', imageUrl(ids[0]!, hash));
+		await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1440);
+		await expect(card.getByRole('heading', { name: 'Map Test Card' })).toBeVisible();
+		await expect(card).toContainText('Frankfort');
+		await expect(card).toContainText('Open 12 years');
+		await expect(card.getByRole('img', { name: 'Has food' })).toBeVisible();
+		await expect(card.getByRole('img', { name: 'Dog friendly' })).toBeVisible();
+		await expect(card.getByRole('img', { name: 'Kid friendly' })).toHaveCount(0);
+
+		// It links to the brewery's website, and to directions in Google Maps, each in a new tab.
+		const website = card.getByRole('link', { name: 'Website' });
+		await expect(website).toHaveAttribute('href', 'https://card.example/');
+		await expect(website).toHaveAttribute('target', '_blank');
+		const directions = card.getByRole('link', { name: 'Directions' });
+		await expect(directions).toHaveAttribute('target', '_blank');
+		const to = new URL((await directions.getAttribute('href')) ?? '');
+		expect(to.origin + to.pathname).toBe('https://www.google.com/maps/dir/');
+		expect(to.searchParams.get('api')).toBe('1');
+		expect(to.searchParams.get('destination')).toBe('Map Test Card, 1 Main St, Frankfort, OH');
+
+		// The mouse can move from the pin onto the card, to its links, even to one off to the side,
+		// which it reaches past the pin's side. Moving it away from both closes the card.
+		const link = middle(await bounds(directions));
+		await page.mouse.move(link.x, link.y, { steps: 10 });
+		await expect(card).toBeVisible();
+		await page.mouse.move(at.x - 200, at.y + 100, { steps: 10 });
+		await expect(card).toBeHidden();
+
+		// Clicking the pin keeps its card open once the mouse moves away, until it's closed.
+		await page.mouse.click(at.x, at.y);
+		await page.mouse.move(at.x - 200, at.y + 100, { steps: 10 });
+		await expect(card).toBeVisible();
+		await card.getByRole('button', { name: 'Close' }).click();
+		await expect(card).toBeHidden();
+
+		// A click elsewhere on the map closes it too, and so does Escape.
+		await page.mouse.click(at.x, at.y);
+		await expect(card).toBeVisible();
+		await page.mouse.click(at.x - 40, at.y);
+		await expect(card).toBeHidden();
+		await page.mouse.click(at.x, at.y);
+		await expect(card).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(card).toBeHidden();
+	} finally {
+		await sql`delete from breweries where id in ${sql(ids)}`;
+	}
+});
+
+test("the keyboard opens a pin's card, even off the map, and Escape gives the focus back", async ({
+	page,
+	sql
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const ids = await addOpen(sql, 'Frankfort', 'Ross', [
+		{ name: 'Map Test Keys', latitude: 39.45, longitude: -83.25 }
+	]);
+	try {
+		await page.goto('/');
+		await started(page);
+		const { map, land, zoomIn } = parts(page);
+		const box = await bounds(map);
+
+		// Zoomed in all the way, around the map's middle, the pin is off the map. Its button takes
+		// the focus without moving the map.
+		while (await zoomIn.isEnabled()) await zoomIn.click();
+		const zoomed = await ohioOn(map, land);
+		const pin = map.getByRole('button', { name: 'Map Test Keys', exact: true });
+		await pin.focus();
+		expect(await ohioOn(map, land)).toEqual(zoomed);
+
+		// Enter moves the map to the pin, and opens its card, which takes the focus.
+		await page.keyboard.press('Enter');
+		const card = map.getByRole('dialog', { name: 'Map Test Keys' });
+		await expect(card).toBeFocused();
+		await expectNextTo(page, card, middle(await bounds(pin)), box);
+		await page.keyboard.press('Tab');
+		await expect(card.getByRole('button', { name: 'Close' })).toBeFocused();
+
+		// Escape closes it, and gives the focus back to the pin.
+		await page.keyboard.press('Escape');
+		await expect(card).toBeHidden();
+		await expect(pin).toBeFocused();
+	} finally {
+		await sql`delete from breweries where id in ${sql(ids)}`;
+	}
+});
+
+test('a group that no zoom splits opens a card listing its breweries', async ({ page, sql }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	// Two breweries at one address, near McArthur.
+	const breweries = [
+		{ name: 'Map Test McArthur B', latitude: 39.25, longitude: -82.5 },
+		{ name: 'Map Test McArthur A', latitude: 39.25, longitude: -82.5 }
+	];
+	const ids = await addOpen(sql, 'McArthur', 'Vinton', breweries);
+	try {
+		await page.goto('/');
+		await started(page);
+		const { map, land, zoomOut } = parts(page);
+		const box = await bounds(map);
+		const widest = await ohioOn(map, land);
+		const spot = onMap(box, 39.25, -82.5);
+		await expect.poll(() => markersNear(map, spot, 1)).toEqual([['2 breweries', '2']]);
+
+		// Clicking it opens a card listing both, by name, rather than zooming in, as no zoom would
+		// split them.
+		await page.mouse.click(spot.x, spot.y);
+		const card = map.getByRole('dialog', { name: '2 breweries' });
+		await expect(card).toBeVisible();
+		await expect(card.getByRole('heading')).toHaveText([
+			'Map Test McArthur A',
+			'Map Test McArthur B'
+		]);
+		await expect(card.getByRole('link', { name: 'Directions' })).toHaveCount(2);
+		expect(await ohioOn(map, land)).toEqual(widest);
+		await expect(zoomOut).toBeDisabled();
+
+		// The keyboard opens it too, from the group's button.
+		await page.keyboard.press('Escape');
+		await expect(card).toBeHidden();
+		await (await groupAt(map, spot)).press('Enter');
+		await expect(card).toBeFocused();
+	} finally {
+		await sql`delete from breweries where id in ${sql(ids)}`;
+	}
+});
+
+test("a card stays next to its pin and on the screen, even near the map's edges", async ({
+	page,
+	sql
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expectCardsOnScreen(page, sql, (pin) => page.mouse.click(pin.x, pin.y));
+});
+
 test('no two markers overlap at any zoom, and each brewery is in one of them', () => {
 	// 300 breweries around 10 cities, placed by a fixed sequence of random numbers.
 	let seed = 1;
@@ -319,8 +576,8 @@ test('no two markers overlap at any zoom, and each brewery is in one of them', (
 	const size = (marker: Marker) => (isPin(marker) ? PIN_SIZE : GROUP_SIZE);
 	let shown = 0;
 	for (const { zoom, markers } of levels) {
-		const breweries = markers.map((marker) => (isPin(marker) ? 1 : marker.breweries));
-		expect(breweries.reduce((total, held) => total + held, 0)).toBe(pins.length);
+		const held = markers.flatMap((marker) => (isPin(marker) ? [marker] : marker.pins));
+		expect(held.map(({ id }) => id).sort((a, b) => a - b)).toEqual(pins.map(({ id }) => id));
 		const overlapping = markers.flatMap((a, i) =>
 			markers
 				.slice(i + 1)
@@ -422,5 +679,41 @@ test.describe('on a phone', () => {
 		} finally {
 			await sql`delete from breweries where id in ${sql(ids)}`;
 		}
+	});
+
+	test('tapping a pin opens its card, and tapping elsewhere closes it', async ({ page, sql }) => {
+		// At Ohio's southern tip.
+		const ids = await addOpen(sql, 'Burlington', 'Lawrence', [
+			{ name: 'Map Test Tap', latitude: 38.42, longitude: -82.53 }
+		]);
+		try {
+			await page.goto('/');
+			await started(page);
+			const { map } = parts(page);
+			const box = await bounds(map);
+			const pin = middle(await bounds(map.getByRole('button', { name: 'Map Test Tap' })));
+			const card = map.getByRole('dialog', { name: 'Map Test Tap' });
+
+			await page.touchscreen.tap(pin.x, pin.y);
+			await expect(card).toBeVisible();
+			await expectNextTo(page, card, pin, box);
+
+			// Tapping elsewhere on the map closes it, and so does tapping elsewhere on the page.
+			await page.touchscreen.tap(pin.x + 40, pin.y);
+			await expect(card).toBeHidden();
+			await page.touchscreen.tap(pin.x, pin.y);
+			await expect(card).toBeVisible();
+			await page.getByRole('heading', { level: 1 }).tap();
+			await expect(card).toBeHidden();
+		} finally {
+			await sql`delete from breweries where id in ${sql(ids)}`;
+		}
+	});
+
+	test("a card stays next to its pin and on the screen, even near the map's edges", async ({
+		page,
+		sql
+	}) => {
+		await expectCardsOnScreen(page, sql, (pin) => page.touchscreen.tap(pin.x, pin.y));
 	});
 });

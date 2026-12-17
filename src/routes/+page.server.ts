@@ -1,11 +1,15 @@
+import type { MapBrewery } from '#lib/breweries.ts';
 import { db } from '#lib/server/db.ts';
 import type { PageServerLoad } from './$types';
 
-// Every open brewery, for the map. Closed ones and those coming soon aren't on it. An open brewery
-// always has its map position (AGENTS.md, "Code").
+// Every open brewery, for the map and its cards. Closed ones and those coming soon aren't on it.
 export const load: PageServerLoad = async () => {
-	const breweries = await db()<{ id: number; name: string; latitude: number; longitude: number }[]>`
-		select id, name, latitude, longitude from breweries where status = 'open' order by id
+	const breweries = await db()<MapBrewery[]>`
+		select id, name, street, city, latitude, longitude, website, year_opened, has_food,
+			dog_friendly, kid_friendly, image_hash
+		from breweries
+		where status = 'open'
+		order by id
 	`;
 	return { breweries: [...breweries] };
 };

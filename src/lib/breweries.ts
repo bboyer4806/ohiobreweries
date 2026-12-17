@@ -17,6 +17,26 @@ export const statusNames: Record<Status, string> = {
 export const FIRST_YEAR_OPENED = 1800;
 
 /**
+ * An open brewery on the home page's map: where its pin goes, and what its card shows. An open
+ * brewery always has its full location (AGENTS.md, "Code").
+ */
+export interface MapBrewery {
+	id: number;
+	name: string;
+	street: string;
+	city: string;
+	latitude: number;
+	longitude: number;
+	website: string | null;
+	year_opened: number | null;
+	has_food: boolean;
+	dog_friendly: boolean;
+	kid_friendly: boolean;
+	/** For imageUrl(). Null when it has no image. */
+	image_hash: string | null;
+}
+
+/**
  * The address of a brewery's image. It carries the image's hash, so a page whose brewery gets a
  * new image asks for the new one instead of showing the one the browser has.
  */

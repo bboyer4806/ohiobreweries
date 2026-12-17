@@ -37,7 +37,7 @@ export async function findBrewery(sql: postgres.ISql, id: number): Promise<Brewe
 	const [brewery] = await sql<Brewery[]>`
 		select b.id, b.name, b.street, b.city, b.county, c.region, b.latitude, b.longitude, b.website,
 			b.phone, b.year_opened, b.has_food, b.dog_friendly, b.kid_friendly, b.status, b.description,
-			md5(b.image) as image_hash
+			b.image_hash
 		from breweries b left join counties c on c.name = b.county
 		where b.id = ${id}
 	`;

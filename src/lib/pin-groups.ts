@@ -22,8 +22,8 @@ export interface Pin {
 export interface Group {
 	x: number;
 	y: number;
-	/** How many breweries it holds */
-	breweries: number;
+	/** The pins of the breweries it holds */
+	pins: Pin[];
 	/** The zoom that splits it into smaller groups or pins, or Infinity if no zoom does */
 	splitsAt: number;
 }
@@ -39,6 +39,11 @@ export interface Level {
 /** Whether a marker is a brewery's own pin, rather than a group */
 export function isPin(marker: Marker): marker is Pin {
 	return 'id' in marker;
+}
+
+/** How wide a marker is, in rem */
+export function markerSize(marker: Marker): number {
+	return isPin(marker) ? PIN_SIZE : GROUP_SIZE;
 }
 
 /**
@@ -75,7 +80,7 @@ function combine(markers: Marker[], scale: number, splitsAt: number): Marker[] {
 			let nearest = 1;
 			for (const other of combined) {
 				const distance = Math.sqrt((marker.x - other.x) ** 2 + (marker.y - other.y) ** 2);
-				const near = (2 * distance * scale) / (size(marker) + size(other));
+				const near = (2 * distance * scale) / (markerSize(marker) + markerSize(other));
 				if (near < nearest) {
 					joins = other;
 					nearest = near;
@@ -91,21 +96,17 @@ function combine(markers: Marker[], scale: number, splitsAt: number): Marker[] {
 
 /** Two markers as one group, at their middle, weighted by how many breweries each holds */
 function group(a: Marker, b: Marker, splitsAt: number): Group {
-	const breweries = held(a) + held(b);
+	const [inA, inB] = [held(a), held(b)];
+	const pins = [...inA, ...inB];
 	return {
-		x: (a.x * held(a) + b.x * held(b)) / breweries,
-		y: (a.y * held(a) + b.y * held(b)) / breweries,
-		breweries,
+		x: (a.x * inA.length + b.x * inB.length) / pins.length,
+		y: (a.y * inA.length + b.y * inB.length) / pins.length,
+		pins,
 		splitsAt
 	};
 }
 
-/** How many breweries a marker holds */
-function held(marker: Marker): number {
-	return isPin(marker) ? 1 : marker.breweries;
-}
-
-/** How wide a marker is, in rem */
-function size(marker: Marker): number {
-	return isPin(marker) ? PIN_SIZE : GROUP_SIZE;
+/** The pins of the breweries a marker holds */
+function held(marker: Marker): Pin[] {
+	return isPin(marker) ? [marker] : marker.pins;
 }

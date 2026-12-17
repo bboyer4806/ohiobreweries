@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type postgres from 'postgres';
 import { newBreweryForm, type BreweryFormValues } from '#lib/breweries.ts';
 import {
@@ -39,8 +40,10 @@ test('a brewery holds every field the map, list and admin need', async ({ sql })
 			from breweries join counties on counties.name = breweries.county
 			where breweries.name = ${brewery.name}
 		`;
+		// The image's hash, which the map's cards ask for it with, is worked out from it.
+		const image_hash = createHash('md5').update(brewery.image).digest('hex');
 		expect([...rows]).toEqual([
-			{ ...brewery, id: expect.any(Number), openbrewerydb_id: null, region: 'Central' }
+			{ ...brewery, id: expect.any(Number), openbrewerydb_id: null, image_hash, region: 'Central' }
 		]);
 	});
 });
