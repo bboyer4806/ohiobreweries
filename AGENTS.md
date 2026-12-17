@@ -90,7 +90,7 @@ to an existing compatible Chromium (see `playwright.config.ts`).
 ## The map
 
 The home page's map (`src/lib/BreweryMap.svelte`) shows Ohio and nothing around it, with a pin for
-each open brewery at its map position.
+each open brewery at its map position, or a group of them where pins would overlap.
 
 - It draws Ohio from the US Census Bureau's boundary of the state, rather than map tiles, so it
   needs nothing from another host. `src/lib/ohio-boundary.ts` is that boundary, Ohio's mainland and
@@ -101,8 +101,19 @@ each open brewery at its map position.
   − buttons. It zooms from all of Ohio to 16 times as wide, and pans no further than the map's
   edges, so Ohio never leaves it.
 - The pins are in a layer over the map that moves with it but undoes its scale, so they keep their
-  size, and drags and the wheel go through them to the map. They don't group yet (OBW-8), or show a
-  brewery's card (OBW-9).
+  size, and drags, pinches, the wheel and clicks go through them to the map. They don't show a
+  brewery's card yet (OBW-9).
+- Pins that would overlap combine into one group, which shows how many breweries it holds
+  (`src/lib/pin-groups.ts`). Markers keep their size, so which would overlap depends on the zoom,
+  and on how wide the map is on the page, which only the browser knows: markers show once the page
+  starts there. There's a level of groups for each quarter of a doubling of the zoom, each combining
+  the markers of the level closer in wherever they'd overlap, so no two markers ever overlap, and
+  zooming in splits groups into smaller groups, then single pins. At 16 times as wide, breweries
+  less than about a kilometer apart on a phone, or half that on a computer, still group.
+- Clicking or tapping a group zooms in on it, to the map's middle: twice as far, or as far as it
+  takes to split it. The map finds the group under a click itself, as clicks go through the markers,
+  and a click that moves the mouse a few pixels still counts. Each group is a button, for the
+  keyboard.
 - The map is as wide as the page, but no taller than the window less what's above it, so all of
   Ohio shows at once.
 
@@ -265,9 +276,12 @@ geocoder, so these tests never change where a brewery is; `breweries.e2e.ts` tes
 `admin-blog.e2e.ts` uses admin's blog pages the same way, and deletes the posts it adds, whose
 titles start with "Admin Test".
 
-`home.e2e.ts` adds the breweries it pins straight into the database, and deletes them after. It
+`home.e2e.ts` adds the breweries it pins straight into the database, and deletes them after. Admin's
+list counts every brewery, so `home.e2e.ts` and `admin-breweries.e2e.ts` share a lock, `breweries`.
+Pins that would overlap group, so each test pins its breweries where no other brewery is for miles,
+and finds its markers by where they are, as other breweries can make groups of the same size. It
 pinches the map with touches sent through Chromium's DevTools protocol, as Playwright's touchscreen
-only taps.
+only taps, and checks that markers never overlap on a made-up Ohio of 300 breweries.
 
 Tests that use the database get it from the `sql` fixture (`tests/e2e/fixtures.ts`): the app's own
 connection, which the test files a worker runs share, so it's closed when the worker finishes.
