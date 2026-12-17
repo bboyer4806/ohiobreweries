@@ -2,9 +2,10 @@
 
 The Ohio Breweries website, a SvelteKit 3 app (Svelte 5, TypeScript) with a Postgres database. It
 runs at https://ohiobreweries.dev.boyersoftware.com. So far it has the site's layout and look, a
-placeholder home page, a health page, its breweries' records with an import that loads them from
-public data, and an admin area that only the site owner can sign in to, with Google, where they
-add, edit and close breweries, and write, preview, publish and delete blog posts.
+home page with a map of Ohio that pins every open brewery, a health page, its breweries' records
+with an import that loads them from public data, and an admin area that only the site owner can
+sign in to, with Google, where they add, edit and close breweries, and write, preview, publish and
+delete blog posts.
 
 ## Development
 
@@ -48,7 +49,7 @@ to an existing compatible Chromium (see `playwright.config.ts`).
 
 ## Code
 
-- Each page is its own route. `src/routes/+page.svelte` is the home page, a placeholder for now.
+- Each page is its own route. `src/routes/+page.svelte` is the home page: the map ("The map").
 - `src/routes/+layout.svelte` puts every page, error pages included, between the site's header and
   footer. The header (`src/lib/SiteHeader.svelte`) links to Home, Breweries, Blog and Contact (`/`,
   `/breweries`, `/blog`, `/contact`) and marks the current page's link with `aria-current="page"`.
@@ -85,6 +86,25 @@ to an existing compatible Chromium (see `playwright.config.ts`).
 - `/healthz` is the health page: it answers 200 with "Database connected" once the database answers
   a query, and fails if it doesn't. Dokku checks it before it switches traffic to a new version
   (`app.json`), and the deploy checks it after.
+
+## The map
+
+The home page's map (`src/lib/BreweryMap.svelte`) shows Ohio and nothing around it, with a pin for
+each open brewery at its map position.
+
+- It draws Ohio from the US Census Bureau's boundary of the state, rather than map tiles, so it
+  needs nothing from another host. `src/lib/ohio-boundary.ts` is that boundary, Ohio's mainland and
+  its Lake Erie islands, from the Census Bureau's cartographic boundary file of the states,
+  `cb_2025_us_state_500k`. `src/lib/ohio-map.ts` draws it, and places each brewery, with the
+  Mercator projection, as Google Maps does.
+- d3-zoom zooms and pans the map: with the mouse wheel, by dragging, by pinching, and with its + and
+  − buttons. It zooms from all of Ohio to 16 times as wide, and pans no further than the map's
+  edges, so Ohio never leaves it.
+- The pins are in a layer over the map that moves with it but undoes its scale, so they keep their
+  size, and drags and the wheel go through them to the map. They don't group yet (OBW-8), or show a
+  brewery's card (OBW-9).
+- The map is as wide as the page, but no taller than the window less what's above it, so all of
+  Ohio shows at once.
 
 ## Brewery import
 
@@ -143,8 +163,8 @@ and stays on the page after saving. `/admin/breweries/new` adds one with the sam
 `src/lib/server/brewery-form.ts` checks the form and saves it, and a form it can't save comes back
 with what to fix.
 
-- Closing a brewery is setting its status to closed. The public map and list show only open
-  breweries, once OBW-7 and OBW-11 build them. There's no deleting a brewery: the import would add
+- Closing a brewery is setting its status to closed. The public map shows only open breweries,
+  and so will the list, once OBW-11 builds it. There's no deleting a brewery: the import would add
   an imported one back.
 - The Census geocoder finds a brewery's map position and county from its street address when it's
   added, when its address changes, and when its map position is cleared from the form, so the app
@@ -244,6 +264,10 @@ whose names start with "Admin Test". The site's server finds addresses with the 
 geocoder, so these tests never change where a brewery is; `breweries.e2e.ts` tests that.
 `admin-blog.e2e.ts` uses admin's blog pages the same way, and deletes the posts it adds, whose
 titles start with "Admin Test".
+
+`home.e2e.ts` adds the breweries it pins straight into the database, and deletes them after. It
+pinches the map with touches sent through Chromium's DevTools protocol, as Playwright's touchscreen
+only taps.
 
 Tests that use the database get it from the `sql` fixture (`tests/e2e/fixtures.ts`): the app's own
 connection, which the test files a worker runs share, so it's closed when the worker finishes.
