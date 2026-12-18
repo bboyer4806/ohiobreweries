@@ -45,6 +45,21 @@ export function imageUrl(id: number, imageHash: string): string {
 }
 
 /**
+ * A brewery's initials, which take its image's place when it has none: the first letter or digit
+ * of each of the first two words of its name, less a leading "The", in capitals.
+ */
+export function initials(name: string): string {
+	return name
+		.replace(/^the\s+/i, '')
+		.split(/\s+/)
+		.map((word) => word.match(/[\p{L}\p{N}]/u)?.[0])
+		.filter((first) => first !== undefined)
+		.slice(0, 2)
+		.join('')
+		.toUpperCase();
+}
+
+/**
  * Admin's form for a brewery, as the text of its fields and whether its boxes are checked. A form
  * that can't be saved comes back with what was entered.
  */
