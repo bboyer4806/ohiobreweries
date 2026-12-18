@@ -76,8 +76,8 @@
 		font-weight: normal;
 	}
 
-	/* A field the browser found missing or badly formed, once the visitor has left it or tried to
-		send the form. */
+	/* A field the browser found missing or badly formed, once the visitor has tried to send the
+		form, or has changed the field and left it. */
 	input:user-invalid,
 	textarea:user-invalid {
 		border-color: var(--color-copper);
