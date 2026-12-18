@@ -53,7 +53,7 @@ to an existing compatible Chromium (see `playwright.config.ts`).
 - Each page is its own route. `src/routes/+page.svelte` is the home page: the map ("The map").
   `src/routes/breweries/+page.svelte` is the Breweries page ("The breweries list").
   `src/routes/blog/+page.svelte` is the Blog page, and `src/routes/blog/[id=id]/+page.svelte` each
-  post's ("The blog").
+  post's ("The blog"). `src/routes/contact/+page.svelte` is the Contact page ("The contact page").
 - `src/routes/+layout.svelte` puts every page, error pages included, between the site's header and
   footer. The header (`src/lib/SiteHeader.svelte`) links to Home, Breweries, Blog and Contact (`/`,
   `/breweries`, `/blog`, `/contact`) and marks the current page's link with `aria-current="page"`.
@@ -313,6 +313,21 @@ cover takes clicks too.
 - The list shows every cover in one shape, cropped to fit, so the cards line up. A post's page
   shows all of it.
 
+## The contact page
+
+The Contact page, `/contact`, has a form for a visitor or a brewery to send the site owner a
+message: their name, their email address and the message.
+
+- The browser flags a missing field or a badly formed email address before it sends the form: each
+  field is `required`, and the email's is `type="email"`. It marks every field it flags
+  (`:user-invalid`), and moves the focus to the first.
+- The server checks the form again (`checkMessage()` in `src/lib/server/contact-form.ts`), for what
+  gets past the browser, such as a field of only spaces, and a form it can't send comes back with
+  what to fix and what was entered. A well-formed email address is what HTML says it is, for the
+  server as for the browser: `name@localhost` is one, and `name@example..com` isn't.
+- The form works without JavaScript too. With it, its button waits for the server's answer, so a
+  second click doesn't send the message twice.
+
 ## Deploy
 
 `.github/workflows/deploy.yml` deploys to Dokku on the server, as the other projects under
@@ -398,6 +413,10 @@ with "List Test", and deletes them after. The list has any other breweries in th
 its tests search for theirs. It checks what each entry shows, each order, the filters together
 with the count and Clear filters, and the view in the page's address: rendered by the server
 without JavaScript, kept as the view changes, and shown again by Back.
+
+`contact.e2e.ts` checks that the browser flags the Contact form's missing fields and badly formed
+email addresses, and sends nothing, that the server takes the same email addresses as the browser,
+and that a form the server can't send comes back with what to fix, with JavaScript and without.
 
 Tests that use the database get it from the `sql` fixture (`tests/e2e/fixtures.ts`): the app's own
 connection, which the test files a worker runs share, so it's closed when the worker finishes.
