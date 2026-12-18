@@ -17,6 +17,14 @@ export function coverUrl(id: number, coverHash: string): string {
 	return `/admin/blog/${id}/cover?v=${coverHash}`;
 }
 
+/**
+ * The address of a published post's cover image, for the blog. Like coverUrl(), it carries the
+ * image's hash, so a page whose post gets a new cover asks for the new one.
+ */
+export function blogCoverUrl(id: number, coverHash: string): string {
+	return `/blog/${id}/cover?v=${coverHash}`;
+}
+
 /** A publish date, YYYY-MM-DD, as the site shows it, such as December 14, 2026 */
 export function formatPublishDate(date: string): string {
 	return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {

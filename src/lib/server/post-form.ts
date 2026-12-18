@@ -21,8 +21,7 @@ export interface Post {
 export async function findPost(sql: postgres.ISql, id: number): Promise<Post | undefined> {
 	// The date as text, YYYY-MM-DD: postgres.js would make it a Date at midnight UTC.
 	const [post] = await sql<Post[]>`
-		select id, title, body, status, published_on::text as published_on,
-			md5(cover) as cover_hash
+		select id, title, body, status, published_on::text as published_on, cover_hash
 		from posts
 		where id = ${id}
 	`;

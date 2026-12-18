@@ -1,12 +1,12 @@
 import type postgres from 'postgres';
 import { newPostForm, type PostFormValues } from '#lib/posts.ts';
-import { renderMarkdown } from '#lib/server/markdown.ts';
+import { excerpt, renderMarkdown } from '#lib/server/markdown.ts';
 import { findPost, formValues, InvalidPost, savePost } from '#lib/server/post-form.ts';
 import { expect, inRolledBackTransaction, test, todayInOhio } from './fixtures.ts';
 
-// Blog posts in the database, admin's form for them (post-form.ts), and their Markdown. These tests
-// use the database directly, and each rolls its changes back. The pages' own tests are in
-// admin-blog.e2e.ts.
+// Blog posts in the database, admin's form for them (post-form.ts), and their Markdown, as HTML and
+// as the blog's excerpts. These tests use the database directly, and each rolls its changes back.
+// The pages' own tests are in admin-blog.e2e.ts and blog.e2e.ts.
 
 test('a published post needs its publish date and its body, but a draft may have neither', async ({
 	sql
@@ -163,4 +163,40 @@ test("a post's Markdown becomes HTML, with any HTML written in it shown as text"
 			''
 		].join('\n')
 	);
+});
+
+test("a post's excerpt is the start of its paragraphs' words, without their Markdown", () => {
+	const markdown = [
+		'## Where to start',
+		'',
+		'Begin at **Columbus** &amp; `Cleveland`,',
+		'then [head north](https://example.com) ![a map](/map.jpg)',
+		'',
+		'```',
+		'Code',
+		'```',
+		'',
+		'- Lager',
+		'- Stout',
+		'',
+		'> <b>Not bold</b>'
+	].join('\n');
+	expect(excerpt(markdown)).toBe(
+		'Begin at Columbus & Cleveland, then head north Lager Stout <b>Not bold</b>'
+	);
+	expect(excerpt('## Only a heading')).toBe('');
+
+	// More than 160 characters is cut at the last whole word that fits, here before "starting", less
+	// its comma, with an ellipsis. A word longer than that is cut where it has to be.
+	expect(
+		excerpt(
+			'Ohio has more than three hundred breweries, from brewpubs in small towns to the big names ' +
+				'in Cleveland and Cincinnati, and this blog visits them one by one, starting close to home.'
+		)
+	).toBe(
+		'Ohio has more than three hundred breweries, from brewpubs in small towns to the big names ' +
+			'in Cleveland and Cincinnati, and this blog visits them one by one…'
+	);
+	expect(excerpt('x'.repeat(161))).toBe(`${'x'.repeat(160)}…`);
+	expect(excerpt('x'.repeat(160))).toBe('x'.repeat(160));
 });

@@ -98,6 +98,12 @@ const steps = [
 	-- Postgres works it out when the image changes, rather than for every image each time the home
 	-- page loads. Null when there's no image.
 	alter table breweries add column image_hash text generated always as (md5(image)) stored;
+	`,
+	// OBW-12: each post's cover hash, for the blog's list (blogCoverUrl()).
+	`
+	-- Postgres works it out when the cover changes, rather than for every cover each time the
+	-- blog's list loads. Null when there's no cover.
+	alter table posts add column cover_hash text generated always as (md5(cover)) stored;
 	`
 ];
 

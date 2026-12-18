@@ -3,10 +3,10 @@
 The Ohio Breweries website, a SvelteKit 3 app (Svelte 5, TypeScript) with a Postgres database. It
 runs at https://ohiobreweries.dev.boyersoftware.com. So far it has the site's layout and look, a
 home page with a map of Ohio that pins every open brewery and shows a card for each, a Breweries
-page that lists them, to search, filter and sort, a health page, its breweries' records with an
-import that loads them from public data, and an admin area that only the site owner can sign in
-to, with Google, where they add, edit and close breweries, and write, preview, publish and delete
-blog posts.
+page that lists them, to search, filter and sort, a Blog page that lists the published blog posts,
+with a page for each, a health page, its breweries' records with an import that loads them from
+public data, and an admin area that only the site owner can sign in to, with Google, where they
+add, edit and close breweries, and write, preview, publish and delete blog posts.
 
 ## Development
 
@@ -52,6 +52,8 @@ to an existing compatible Chromium (see `playwright.config.ts`).
 
 - Each page is its own route. `src/routes/+page.svelte` is the home page: the map ("The map").
   `src/routes/breweries/+page.svelte` is the Breweries page ("The breweries list").
+  `src/routes/blog/+page.svelte` is the Blog page, and `src/routes/blog/[id=id]/+page.svelte` each
+  post's ("The blog").
 - `src/routes/+layout.svelte` puts every page, error pages included, between the site's header and
   footer. The header (`src/lib/SiteHeader.svelte`) links to Home, Breweries, Blog and Contact (`/`,
   `/breweries`, `/blog`, `/contact`) and marks the current page's link with `aria-current="page"`.
@@ -87,8 +89,9 @@ to an existing compatible Chromium (see `playwright.config.ts`).
   admin's form's fields.
 - `posts` holds the blog's posts: title, body, written in Markdown, status (`draft` or
   `published`), publish date (`published_on`), and an optional cover image, stored in the row with
-  its media type. A published post has its date and its body. `src/lib/posts.ts` is what the server
-  and the pages in the browser share about them.
+  its media type and its hash (`cover_hash`), which Postgres works out from the image when it
+  changes. A published post has its date and its body. `src/lib/posts.ts` is what the server and the
+  pages in the browser share about them.
 - `src/params.ts` holds the routes' parameter matchers: `[id=id]` matches a row's id and gives it
   to the route as a number.
 - `/healthz` is the health page: it answers 200 with "Database connected" once the database answers
@@ -254,8 +257,9 @@ with what to fix.
   requests of up to 512 KB (`BODY_SIZE_LIMIT`). The server takes only JPEGs.
 - `/breweries/[id]/image` is a brewery's image, for anyone: admin's form, and the map card and the
   list. Pages ask for it at `imageUrl()`, whose hash, `image_hash`, changes with the image, so a
-  page shows a new image without a reload. It's `no-cache` with that hash as its ETag, so a browser
-  checks each time it shows the image and gets a 304 while it hasn't changed.
+  page shows a new image without a reload. It's `no-cache` with that hash as its ETag
+  (`imageResponse()` in `src/lib/server/image-response.ts`, as the blog's covers are), so a browser
+  checks each time it shows the image, and SvelteKit answers with a 304 while it hasn't changed.
 - No page is built ahead of time: each reads the database when it's asked for, so a saved change
   shows on the site at once, without a deploy.
 - A form that stays on its page after saving, as the brewery form does, saves with
@@ -271,21 +275,43 @@ goes on to the new post's page, `/admin/blog/[id]`, which edits it with the same
 (`src/lib/PostForm.svelte`) and stays on the page after saving, as the brewery form does.
 `src/lib/server/post-form.ts` checks the form and saves it.
 
-- A new post is a draft, which is only in admin. The public blog shows only published posts, under
-  their publish dates, once OBW-12 builds it.
+- A new post is a draft, which is only in admin. The blog shows only published posts, under their
+  publish dates ("The blog").
 - Publishing a post without a publish date gives it today's, in Ohio. A published post needs its
   body, and its date can't be later than today: there's no scheduling, so a post is on the blog as
   soon as it's published. Set back to a draft, a post keeps its date.
 - Preview, `/admin/blog/[id]/preview`, shows a post as it was last saved, drafts included, as the
-  blog shows it: with `src/lib/BlogPost.svelte`, for OBW-12's pages to use too.
+  blog shows it: with `src/lib/BlogPost.svelte`, as the blog's post pages do.
 - `src/lib/server/markdown.ts` makes a post's Markdown into HTML with markdown-it. Its defaults show
   HTML written in a post as text, and make links only of addresses that can't run code. An image
   in the body shows only if it's on the site, as the Content Security Policy allows.
 - A post's cover image is shrunk in the browser as a brewery's image is. `/admin/blog/[id]/cover`
-  serves it, for admin's form and preview only, as no draft's cover may be public: the public blog
-  will need its own address for published posts' covers.
+  serves it, for admin's form and preview only, as no draft's cover may be public: the blog has its
+  own address for published posts' covers ("The blog").
 - Delete post, on a post's page, asks to be sure first, then deletes it for good
   (`/admin/blog/[id]/delete`).
+
+## The blog
+
+The Blog page, `/blog`, lists the published posts, newest first: by publish date, and the last
+added first on the same day. Each shows at a glance: its cover, title and date, and an excerpt,
+the start of its paragraphs' words as plain text, up to 160 characters (`excerpt()` in
+`src/lib/server/markdown.ts`). Its title links to the post, and the link covers its card, so the
+cover takes clicks too.
+
+- It lists 10 posts a page. Once there are more, older ones are a page further on, `/blog?page=2`
+  and on, with Newer posts and Older posts links between the pages. A page the blog doesn't have,
+  such as `?page=0` or one past the last, isn't found.
+- Each post has its own page, `/blog/[id]`, which shows it as admin's preview does: with
+  `src/lib/BlogPost.svelte`, and its body made HTML by `renderMarkdown()`. A draft's isn't found.
+  Posts are addressed by id, as in admin, so a post's address stays the same when its title
+  changes.
+- `/blog/[id]/cover` is a published post's cover image, for anyone, served as a brewery's image is
+  (`imageResponse()`): pages ask for it at `blogCoverUrl()`, with its `cover_hash` column, and a
+  browser checks each time it shows it, so a post set back to a draft takes its cover with it. A
+  draft's cover is only admin's.
+- The list shows every cover in one shape, cropped to fit, so the cards line up. A post's page
+  shows all of it.
 
 ## Deploy
 
@@ -330,7 +356,8 @@ such as the Menu button, first waits for SvelteKit's route announcer, which appe
 leaves no rows behind (`inRolledBackTransaction()` in `tests/e2e/fixtures.ts`). The import's tests
 give it Open Brewery DB entries and a stand-in for the Census geocoder, and the tests of admin's
 form give it forms and a stand-in too, so they don't need the network. `posts.e2e.ts` does the same
-for blog posts: their schema, admin's form for them, and their Markdown.
+for blog posts: their schema, admin's form for them, and their Markdown, as HTML and as the blog's
+excerpts.
 
 `admin.e2e.ts` can't sign in to Google, so it writes sign-ins straight into the database
 (`signIn()` in `tests/e2e/fixtures.ts`), as Meals' tests do, and runs Google's way back to the site
@@ -343,6 +370,14 @@ whose names start with "Admin Test". The site's server finds addresses with the 
 geocoder, so these tests never change where a brewery is; `breweries.e2e.ts` tests that.
 `admin-blog.e2e.ts` uses admin's blog pages the same way, and deletes the posts it adds, whose
 titles start with "Admin Test".
+
+`blog.e2e.ts` adds the posts the blog lists straight into the database, whose titles start with
+"Blog Test", and deletes them after. The blog would list the posts admin's tests publish too, so
+`admin-blog.e2e.ts` and `blog.e2e.ts` share a lock, `posts`. The blog lists any other posts in the
+database as well, so its tests publish theirs today, the latest a post can be, which makes them
+the newest, and work out from the database how many pages to expect. It checks what each entry
+shows, the order, each post's page, that drafts and their covers stay out of sight, how a cover is
+cached, and paging, with 10 posts of its own and with 11.
 
 `home.e2e.ts` adds the breweries it pins straight into the database, and deletes them after. Admin's
 list and the breweries list count every brewery, and the map pins every open one, so `home.e2e.ts`,
