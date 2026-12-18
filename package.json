@@ -19,7 +19,7 @@
 		"import-breweries": "node scripts/import-breweries.ts"
 	},
 	"dependencies": {
-		"postgres": "^4.2.0"
+		"postgres": "^4.3.0"
 	},
 	"devDependencies": {
 		"@fontsource-variable/fraunces": "^5.3.0",
