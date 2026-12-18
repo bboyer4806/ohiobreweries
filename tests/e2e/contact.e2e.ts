@@ -1,20 +1,24 @@
 import type { Locator, Page } from '@playwright/test';
+import { notSendingYet } from '#lib/contact.ts';
 import { checkMessage, InvalidMessage, type ContactFormValues } from '#lib/server/contact-form.ts';
 import { expect, started, test } from './fixtures.ts';
 
 // The Contact page and its form (AGENTS.md, "The contact page").
 
-/** A message the form can send, as the browser sends it */
+/** A message that passes the checks, as the browser sends it */
 const filled: ContactFormValues = {
 	name: 'Sam Smith',
 	email: 'sam@example.com',
 	message: 'Hello.'
 };
 
-test('the Contact page has a form with name, email and message', async ({ page }) => {
+test("the Contact page has a form with name, email and message, which doesn't send yet", async ({
+	page
+}) => {
 	await page.goto('/contact');
 	await expect(page).toHaveTitle('Contact | Ohio Breweries');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Contact');
+	await expect(page.getByText(notSendingYet)).toBeVisible();
 	await expect(page.getByLabel('Name')).toHaveAttribute('autocomplete', 'name');
 	await expect(page.getByLabel('Email')).toHaveAttribute('type', 'email');
 	await expect(page.getByLabel('Message')).toHaveJSProperty('tagName', 'TEXTAREA');
@@ -71,7 +75,7 @@ test('the browser flags missing fields and a badly formed email, and sends nothi
 	expect(sent).toEqual([]);
 });
 
-/** Why the server won't send the form's message, or undefined if it would */
+/** What the server's check finds wrong with the form's message, or undefined if nothing */
 function problem(values: Partial<ContactFormValues>): string | undefined {
 	try {
 		checkMessage({ ...filled, ...values });
@@ -134,7 +138,7 @@ test('the server checks every field, and trims them', () => {
 	for (const [values, message] of problems) expect(problem(values)).toBe(message);
 });
 
-test('the page says what to fix, and keeps what was entered, when the server finds a problem', async ({
+test("the server says what to fix, or that it isn't sending yet, and keeps what was entered", async ({
 	browser,
 	page
 }) => {
@@ -143,18 +147,39 @@ test('the page says what to fix, and keeps what was entered, when the server fin
 		for (const tab of [page, await withoutScripts.newPage()]) {
 			await tab.goto('/contact');
 			if (tab === page) await started(tab);
+			const name = tab.getByLabel('Name');
+			const email = tab.getByLabel('Email');
+			const message = tab.getByLabel('Message');
+			const send = tab.getByRole('button', { name: 'Send message' });
+
 			// Spaces fill a required field as far as the browser can tell.
-			await tab.getByLabel('Name').fill('   ');
-			await tab.getByLabel('Email').fill(filled.email);
-			await tab.getByLabel('Message').fill('Hello.\nGoodbye.');
-			await tab.getByRole('button', { name: 'Send message' }).click();
+			await name.fill('   ');
+			await email.fill(filled.email);
+			await message.fill('Hello.\nGoodbye.');
+			await send.click();
 			await expect(tab.getByRole('alert')).toHaveText('Enter your name.');
-			await expect(tab.getByLabel('Name')).toHaveValue('   ');
-			await expect(tab.getByLabel('Email')).toHaveValue(filled.email);
-			await expect(tab.getByLabel('Message')).toHaveValue('Hello.\nGoodbye.');
-			await expect(tab.getByRole('button', { name: 'Send message' })).toBeEnabled();
+			await expect(name).toHaveValue('   ');
+			await expect(email).toHaveValue(filled.email);
+			await expect(message).toHaveValue('Hello.\nGoodbye.');
+			await expect(send).toBeEnabled();
+
+			// A message that passes the checks gets the note above the form, not a thank-you.
+			await name.fill(filled.name);
+			await send.click();
+			await expect(tab.getByRole('alert')).toHaveText(notSendingYet);
+			await expect(name).toHaveValue(filled.name);
+			await expect(email).toHaveValue(filled.email);
+			await expect(message).toHaveValue('Hello.\nGoodbye.');
+			await expect(send).toBeEnabled();
 		}
 	} finally {
 		await withoutScripts.close();
 	}
+
+	// The server answers that it can't send it, as a browser without JavaScript posts it.
+	const response = await page.request.post('/contact', {
+		headers: { origin: new URL(page.url()).origin, accept: 'text/html' },
+		form: { ...filled }
+	});
+	expect(response.status()).toBe(503);
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { notSendingYet } from '#lib/contact.ts';
 	import type { PageProps } from './$types';
 
 	let { form }: PageProps = $props();
@@ -24,6 +25,8 @@
 
 <h1>Contact</h1>
 <p>Send the site's owner a message: a question, a correction, or news from your brewery.</p>
+<!-- The server says so again, in place of a thank-you, when a message passes the checks. -->
+<p class="note">{notSendingYet}</p>
 
 <!-- The browser checks the fields before it sends the form: each is required, and the email must
 	be a whole address. The server checks them again (contact-form.ts). -->
@@ -47,11 +50,15 @@
 </form>
 
 <style>
+	form,
+	.note {
+		max-width: 40rem;
+	}
+
 	form {
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
-		max-width: 40rem;
 	}
 
 	.field {
@@ -77,11 +84,15 @@
 		box-shadow: 0 0 0 1px var(--color-copper);
 	}
 
+	.note,
 	.error {
-		margin: 0;
 		padding: 0.5rem 1rem;
 		border-left: 0.25rem solid var(--color-copper);
 		background: var(--color-malt);
+	}
+
+	.error {
+		margin: 0;
 	}
 
 	button {

@@ -4,9 +4,10 @@ The Ohio Breweries website, a SvelteKit 3 app (Svelte 5, TypeScript) with a Post
 runs at https://ohiobreweries.dev.boyersoftware.com. So far it has the site's layout and look, a
 home page with a map of Ohio that pins every open brewery and shows a card for each, a Breweries
 page that lists them, to search, filter and sort, a Blog page that lists the published blog posts,
-with a page for each, a health page, its breweries' records with an import that loads them from
-public data, and an admin area that only the site owner can sign in to, with Google, where they
-add, edit and close breweries, and write, preview, publish and delete blog posts.
+with a page for each, a Contact page with a form for messages to the site owner, which doesn't send
+them yet, a health page, its breweries' records with an import that loads them from public data,
+and an admin area that only the site owner can sign in to, with Google, where they add, edit and
+close breweries, and write, preview, publish and delete blog posts.
 
 ## Development
 
@@ -318,6 +319,10 @@ cover takes clicks too.
 The Contact page, `/contact`, has a form for a visitor or a brewery to send the site owner a
 message: their name, their email address and the message.
 
+- It doesn't send messages yet: how they'll reach the site owner isn't settled, so it's a
+  placeholder for now. The page says so above the form (`notSendingYet` in `src/lib/contact.ts`),
+  and a message that passes the checks comes back with that note, as a 503, in place of a thank-you,
+  with what was entered. A spam check comes with the sending.
 - The browser flags a missing field or a badly formed email address before it sends the form: each
   field is `required`, and the email's is `type="email"`. It marks every field it flags
   (`:user-invalid`), and moves the focus to the first.
@@ -416,7 +421,8 @@ without JavaScript, kept as the view changes, and shown again by Back.
 
 `contact.e2e.ts` checks that the browser flags the Contact form's missing fields and badly formed
 email addresses, and sends nothing, that the server takes the same email addresses as the browser,
-and that a form the server can't send comes back with what to fix, with JavaScript and without.
+and that a form comes back with what to fix, or, once it passes the checks, with the note that the
+form isn't sending yet, keeping what was entered, with JavaScript and without.
 
 Tests that use the database get it from the `sql` fixture (`tests/e2e/fixtures.ts`): the app's own
 connection, which the test files a worker runs share, so it's closed when the worker finishes.
