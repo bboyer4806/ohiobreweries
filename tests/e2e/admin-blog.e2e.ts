@@ -3,9 +3,10 @@ import type postgres from 'postgres';
 import { expect, signIn, started, test, todayInOhio } from './fixtures.ts';
 
 // Admin's blog pages, signed in. Signing out ends every sign-in, so these tests share
-// admin.e2e.ts's lock, and each deletes the sign-ins and the posts it leaves, whose titles start
-// "Admin Test". The form's every check is tested in posts.e2e.ts.
-test.describe.configure({ lock: 'admin_sessions' });
+// admin.e2e.ts's lock, and the blog lists the posts they publish, so they share blog.e2e.ts's too.
+// Each deletes the sign-ins and the posts it leaves, whose titles start "Admin Test". The form's
+// every check is tested in posts.e2e.ts.
+test.describe.configure({ lock: ['admin_sessions', 'posts'] });
 test.afterEach(async ({ sql }) => {
 	await sql`delete from admin_sessions`;
 	await sql`delete from posts where title like 'Admin Test %'`;

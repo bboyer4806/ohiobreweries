@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-// The header's links and the pages they go to. Blog and Contact answer 404 until OBW-12 and OBW-13
-// build them, and the 404 page has the header too.
+// The header's links and the pages they go to. Contact answers 404 until OBW-13 builds it, and the
+// 404 page has the header too.
 const links = [
 	{ name: 'Home', path: '/' },
 	{ name: 'Breweries', path: '/breweries' },

@@ -14,8 +14,7 @@
 	let { title, publishedOn, cover, html }: Props = $props();
 </script>
 
-<!-- A blog post as the blog shows it. Admin's preview shows a post with it, and so will the blog's
-	own pages (OBW-12). -->
+<!-- A blog post as the blog shows it, on the post's own page and in admin's preview. -->
 <article>
 	<h1>{title}</h1>
 	{#if publishedOn}
