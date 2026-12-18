@@ -2,7 +2,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 
-	// The site's pages, in header order. Contact answers 404 until OBW-13 builds it.
+	// The site's pages, in header order.
 	const links = [
 		{ href: '/', label: 'Home' },
 		{ href: '/breweries', label: 'Breweries' },

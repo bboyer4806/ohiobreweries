@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-// The header's links and the pages they go to. Contact answers 404 until OBW-13 builds it, and the
-// 404 page has the header too.
+// The header's links and the pages they go to.
 const links = [
 	{ name: 'Home', path: '/' },
 	{ name: 'Breweries', path: '/breweries' },
@@ -23,6 +22,16 @@ test("every page's header links to the site's pages and highlights the current o
 		await expect(nav.locator('[aria-current="page"]')).toHaveText(current.name);
 		await expect(page.getByRole('button', { name: 'Menu' })).toBeHidden();
 	}
+});
+
+test("a page that isn't found has the header too, with no link highlighted", async ({ page }) => {
+	const response = await page.goto('/no-such-page');
+	expect(response?.status()).toBe(404);
+	const nav = page.getByRole('navigation');
+	for (const { name, path } of links) {
+		await expect(nav.getByRole('link', { name, exact: true })).toHaveAttribute('href', path);
+	}
+	await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
 });
 
 test('at phone width the links collapse into a menu', async ({ page }) => {
