@@ -30,7 +30,7 @@
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@types/d3-selection": "^3.0.14",
 		"@types/d3-zoom": "^3.0.9",
-		"@types/node": "^24.19.4",
+		"@types/node": "^24.19.5",
 		"d3-selection": "^3.0.1",
 		"d3-zoom": "^3.0.1",
 		"markdown-it": "^15.0.3",
