@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import type postgres from 'postgres';
-import { imageUrl } from '#lib/breweries.ts';
+import { imageUrl, initials } from '#lib/breweries.ts';
 import { height, position, width } from '#lib/ohio-map.ts';
 import { GROUP_SIZE, PIN_SIZE, groupPins, isPin, type Marker } from '#lib/pin-groups.ts';
 import { expect, started, test } from './fixtures.ts';
@@ -548,6 +548,123 @@ test("a card stays next to its pin and on the screen, even near the map's edges"
 }) => {
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await expectCardsOnScreen(page, sql, (pin) => page.mouse.click(pin.x, pin.y));
+});
+
+test("a brewery without an image shows its initials in the image's place", async ({
+	page,
+	sql
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	// Two breweries at one address, near Frankfort, so one card lists both: one with an image, a
+	// screenshot of the blank page, and one without.
+	const image = await page.screenshot({ type: 'jpeg' });
+	const added = await sql<{ id: number }[]>`
+		insert into breweries
+			(name, street, city, county, latitude, longitude, status, image, image_type)
+		values
+			('Map Test Pictured', '1 Main St', 'Frankfort', 'Ross', 39.45, -83.25, 'open', ${image},
+				'image/jpeg'),
+			('Map Test Unpictured', '1 Main St', 'Frankfort', 'Ross', 39.45, -83.25, 'open', null, null)
+		returning id
+	`;
+	try {
+		await page.goto('/');
+		await started(page);
+		const { map } = parts(page);
+		const spot = onMap(await bounds(map), 39.45, -83.25);
+		await expect.poll(() => markersNear(map, spot, 1)).toEqual([['2 breweries', '2']]);
+		await page.mouse.click(spot.x, spot.y);
+		const card = map.getByRole('dialog', { name: '2 breweries' });
+		const brewery = (name: string) =>
+			card.locator('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
+		const pictured = brewery('Map Test Pictured');
+		const unpictured = brewery('Map Test Unpictured');
+
+		// One shows its image, and the other its initials, in a 5rem square, in the same place, so
+		// their names line up.
+		const photoSpace = pictured.locator('.image');
+		const photo = photoSpace.locator('img');
+		await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1440);
+		const initialsSpace = unpictured.locator('.image');
+		await expect(initialsSpace).toHaveText('MT');
+		await expect(initialsSpace.locator('img')).toHaveCount(0);
+		const photoBox = await bounds(photoSpace);
+		expect(photoBox).toMatchObject({ width: 80, height: 80 });
+		expect(await bounds(photo)).toEqual(photoBox);
+		expect(await bounds(initialsSpace)).toMatchObject({ x: photoBox.x, width: 80, height: 80 });
+		const names = await Promise.all(
+			[pictured, unpictured].map((article) => bounds(article.getByRole('heading')))
+		);
+		expect(names[1]!.x).toBe(names[0]!.x);
+	} finally {
+		await sql`delete from breweries where id in ${sql(added.map(({ id }) => id))}`;
+	}
+});
+
+test('an image that fails to load gives way to the initials, and nothing moves', async ({
+	page,
+	sql
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	// A real image, a screenshot of the blank page, so only failing its request keeps it from
+	// showing.
+	const image = await page.screenshot({ type: 'jpeg' });
+	const ids = await addOpen(sql, 'Frankfort', 'Ross', [
+		{ name: 'Map Test Broken', latitude: 39.45, longitude: -83.25, image, image_type: 'image/jpeg' }
+	]);
+	// The image's request waits until the test fails it.
+	const { promise: failing, resolve: fail } = Promise.withResolvers<void>();
+	await page.route(
+		(url) => url.pathname === `/breweries/${ids[0]}/image`,
+		async (route) => {
+			await failing;
+			await route.abort();
+		}
+	);
+	try {
+		await page.goto('/');
+		await started(page);
+		const { map } = parts(page);
+		const pin = map.getByRole('button', { name: 'Map Test Broken', exact: true });
+		const at = middle(await bounds(pin));
+		await page.mouse.click(at.x, at.y);
+		const card = map.getByRole('dialog', { name: 'Map Test Broken' });
+		const space = card.locator('.image');
+		const name = card.getByRole('heading', { name: 'Map Test Broken' });
+
+		// While the image loads, its 5rem square is empty.
+		await expect(space.locator('img')).toHaveCount(1);
+		await expect(space).toHaveText('');
+		const where = async () => ({
+			card: await bounds(card),
+			space: await bounds(space),
+			name: await bounds(name)
+		});
+		const loading = await where();
+		expect(loading.space).toMatchObject({ width: 80, height: 80 });
+
+		// Once the image fails, the brewery's initials take its place, and nothing moves.
+		fail();
+		await expect(space).toHaveText('MT');
+		await expect(space.locator('img')).toHaveCount(0);
+		expect(await where()).toEqual(loading);
+	} finally {
+		fail();
+		await sql`delete from breweries where id in ${sql(ids)}`;
+	}
+});
+
+test("a brewery's initials are the first letters of its name's first two words", () => {
+	expect(initials('Great Lakes Brewing Company')).toBe('GL');
+	expect(initials('Rhinegeist')).toBe('R');
+	expect(initials("fat head's brewery")).toBe('FH');
+	// A leading "The" doesn't count, nor does a word without a letter or digit.
+	expect(initials('The Brew Kettle')).toBe('BK');
+	expect(initials('Bell & Barrel Brewing')).toBe('BB');
+	// A word's first letter or digit counts, past any punctuation, accent and all.
+	expect(initials('1487 Brewery')).toBe('1B');
+	expect(initials('"Lucky" Strike Ales')).toBe('LS');
+	expect(initials('Énergie Brasserie')).toBe('ÉB');
 });
 
 test('no two markers overlap at any zoom, and each brewery is in one of them', () => {

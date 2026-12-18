@@ -60,6 +60,9 @@ to an existing compatible Chromium (see `playwright.config.ts`).
   packages, so the site serves them itself.
 - `vite.config.ts` sets a Content Security Policy that lets pages load only the site's own files. A
   page that loads anything from another host, such as a script, font or image, adds that host there.
+  It blocks inline event handlers too, which Svelte renders on the server for an image's `onload`
+  and `onerror`, so a component listens for those with an attachment instead, as
+  `src/lib/BreweryImage.svelte` does.
 - `src/lib/server/db.ts` holds the connection to the database: `db()` returns the `sql` tag of
   [postgres.js](https://github.com/porsager/postgres). It connects on the first query, and throws if
   `DATABASE_URL` isn't set. `src/hooks.server.ts` calls it when the app starts, and brings the
@@ -78,7 +81,7 @@ to an existing compatible Chromium (see `playwright.config.ts`).
   have an address yet.
 - `src/lib/breweries.ts` is what the server and the pages in the browser share about breweries:
   their statuses and the names the site gives them, the map's breweries (`MapBrewery`),
-  `imageUrl()`, and admin's form's fields.
+  `imageUrl()`, `initials()`, and admin's form's fields.
 - `posts` holds the blog's posts: title, body, written in Markdown, status (`draft` or
   `published`), publish date (`published_on`), and an optional cover image, stored in the row with
   its media type. A published post has its date and its body. `src/lib/posts.ts` is what the server
@@ -144,7 +147,11 @@ address. The links open in a new tab, so the map stays as it was.
 - The home page loads every open brewery's card with the page (`MapBrewery`), so a card opens at
   once. A brewery's image comes at `imageUrl()`, with its `image_hash` column, so the page doesn't
   hash every image each time it loads.
-- A brewery without an image has no image on its card. OBW-10 gives it a fallback.
+- A brewery's image is a 5rem square (`src/lib/BreweryImage.svelte`), whatever's in it. A brewery
+  without an image, or whose image fails to load, shows its initials there instead (`initials()`),
+  in foam on copper, as its pin is, so it looks finished, and nothing moves as one takes the
+  other's place. OBW-11's breweries list will show it too. A page rendered on the server can show
+  an image that fails before the page starts in the browser, so the square checks for one then.
 
 ## Brewery import
 
@@ -312,8 +319,11 @@ and finds its markers by where they are, as other breweries can make groups of t
 pinches the map with touches sent through Chromium's DevTools protocol, as Playwright's touchscreen
 only taps, and checks that markers never overlap on a made-up Ohio of 300 breweries. It opens cards
 with the mouse, taps and the keyboard, and checks that a card is next to its pin and on the screen
-for pins near each of the map's edges, on a computer and on a phone. Markers take no pointer
-events, so the tests move the mouse and tap at a marker's place rather than on its button.
+for pins near each of the map's edges, on a computer and on a phone. It checks that a brewery's
+initials take the place of an image it doesn't have, or of one that fails to load, which it makes
+happen by holding back the image's request and then failing it, without anything moving. Markers
+take no pointer events, so the tests move the mouse and tap at a marker's place rather than on its
+button.
 
 Tests that use the database get it from the `sql` fixture (`tests/e2e/fixtures.ts`): the app's own
 connection, which the test files a worker runs share, so it's closed when the worker finishes.

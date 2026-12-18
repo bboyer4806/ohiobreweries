@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { imageUrl, type MapBrewery } from '#lib/breweries.ts';
+	import BreweryImage from '#lib/BreweryImage.svelte';
+	import type { MapBrewery } from '#lib/breweries.ts';
 
 	interface Props {
 		brewery: MapBrewery;
@@ -28,9 +29,7 @@
 <!-- A brewery at a glance: its image, name, city, how long it's been open, what it offers, and
 	links to its website and directions, which open in a new tab, so the map stays as it was. -->
 <article>
-	{#if brewery.image_hash}
-		<img src={imageUrl(brewery.id, brewery.image_hash)} alt="" />
-	{/if}
+	<BreweryImage {brewery} />
 	<div class="about">
 		<h2>{brewery.name}</h2>
 		<p>
@@ -87,15 +86,6 @@
 		display: flex;
 		gap: 0.75rem;
 		padding: 0.75rem;
-	}
-
-	/* The same size whatever the image's shape, so the card doesn't move as it loads. */
-	img {
-		flex: none;
-		width: 5rem;
-		height: 5rem;
-		border-radius: 0.25rem;
-		object-fit: cover;
 	}
 
 	.about {
