@@ -16,6 +16,11 @@ export const statusNames: Record<Status, string> = {
  */
 export const FIRST_YEAR_OPENED = 1800;
 
+/** Ohio's regions, as the database names them (schema.ts), from northwest to southeast */
+export const regions = ['Northwest', 'Northeast', 'Central', 'Southwest', 'Southeast'] as const;
+
+export type Region = (typeof regions)[number];
+
 /**
  * An open brewery on the home page's map: where its pin goes, and what its card shows. An open
  * brewery always has its full location (AGENTS.md, "Code").
@@ -28,12 +33,39 @@ export interface MapBrewery {
 	latitude: number;
 	longitude: number;
 	website: string | null;
-	year_opened: number | null;
+	/** For howLongOpen(). Null when the year it opened isn't known. */
+	years_open: number | null;
 	has_food: boolean;
 	dog_friendly: boolean;
 	kid_friendly: boolean;
 	/** For imageUrl(). Null when it has no image. */
 	image_hash: string | null;
+}
+
+/** An open brewery in the breweries list: what its entry shows, and what the list sorts it by */
+export interface ListBrewery {
+	id: number;
+	name: string;
+	city: string;
+	region: Region;
+	website: string | null;
+	/** For howLongOpen(). Null when the year it opened isn't known. */
+	years_open: number | null;
+	has_food: boolean;
+	dog_friendly: boolean;
+	kid_friendly: boolean;
+	/** For imageUrl(). Null when it has no image. */
+	image_hash: string | null;
+}
+
+/**
+ * How long a brewery has been open, as its card and the list say it, from its years open: this
+ * year less the year it opened, the only part of the date known. The server works that out, so a
+ * page rendered there and in the browser agree on it.
+ */
+export function howLongOpen(years: number): string {
+	if (years === 0) return 'Opened this year';
+	return `Open ${years} ${years === 1 ? 'year' : 'years'}`;
 }
 
 /**

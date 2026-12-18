@@ -2,10 +2,11 @@
 
 The Ohio Breweries website, a SvelteKit 3 app (Svelte 5, TypeScript) with a Postgres database. It
 runs at https://ohiobreweries.dev.boyersoftware.com. So far it has the site's layout and look, a
-home page with a map of Ohio that pins every open brewery and shows a card for each, a health page,
-its breweries' records with an import that loads them from public data, and an admin area that
-only the site owner can sign in to, with Google, where they add, edit and close breweries, and
-write, preview, publish and delete blog posts.
+home page with a map of Ohio that pins every open brewery and shows a card for each, a Breweries
+page that lists them, to search, filter and sort, a health page, its breweries' records with an
+import that loads them from public data, and an admin area that only the site owner can sign in
+to, with Google, where they add, edit and close breweries, and write, preview, publish and delete
+blog posts.
 
 ## Development
 
@@ -50,6 +51,7 @@ to an existing compatible Chromium (see `playwright.config.ts`).
 ## Code
 
 - Each page is its own route. `src/routes/+page.svelte` is the home page: the map ("The map").
+  `src/routes/breweries/+page.svelte` is the Breweries page ("The breweries list").
 - `src/routes/+layout.svelte` puts every page, error pages included, between the site's header and
   footer. The header (`src/lib/SiteHeader.svelte`) links to Home, Breweries, Blog and Contact (`/`,
   `/breweries`, `/blog`, `/contact`) and marks the current page's link with `aria-current="page"`.
@@ -80,8 +82,9 @@ to an existing compatible Chromium (see `playwright.config.ts`).
   full location (street, county and map position), as the map shows it; one coming soon may not
   have an address yet.
 - `src/lib/breweries.ts` is what the server and the pages in the browser share about breweries:
-  their statuses and the names the site gives them, the map's breweries (`MapBrewery`),
-  `imageUrl()`, `initials()`, and admin's form's fields.
+  their statuses and the names the site gives them, Ohio's regions, the map's and the list's
+  breweries (`MapBrewery`, `ListBrewery`), `howLongOpen()`, `imageUrl()`, `initials()`, and
+  admin's form's fields.
 - `posts` holds the blog's posts: title, body, written in Markdown, status (`draft` or
   `published`), publish date (`published_on`), and an optional cover image, stored in the row with
   its media type. A published post has its date and its body. `src/lib/posts.ts` is what the server
@@ -128,9 +131,10 @@ the brewery or group picked ("Cards").
 ### Cards
 
 A brewery's card (`src/lib/BreweryCard.svelte`) shows it at a glance: its image, name and city, how
-long it's been open (this year less the year it opened), an icon for each of food, dogs and kids
-that it welcomes, and links to its website and to directions in Google Maps, to its name and
-address. The links open in a new tab, so the map stays as it was.
+long it's been open (`howLongOpen()`: this year less the year it opened, which the server works
+out), an icon for each of food, dogs and kids that it welcomes (`src/lib/BreweryOffers.svelte`),
+and links to its website and to directions in Google Maps, to its name and address. The links open
+in a new tab, so the map stays as it was.
 
 - Hovering a pin with the mouse opens its card. It stays open while the mouse is over the pin, the
   card, or the box the two span, on its way to the card's links, and moving away closes it.
@@ -150,8 +154,37 @@ address. The links open in a new tab, so the map stays as it was.
 - A brewery's image is a 5rem square (`src/lib/BreweryImage.svelte`), whatever's in it. A brewery
   without an image, or whose image fails to load, shows its initials there instead (`initials()`),
   in foam on copper, as its pin is, so it looks finished, and nothing moves as one takes the
-  other's place. OBW-11's breweries list will show it too. A page rendered on the server can show
-  an image that fails before the page starts in the browser, so the square checks for one then.
+  other's place. The breweries list shows it too. A page rendered on the server can show an image
+  that fails before the page starts in the browser, so the square checks for one then. The browser
+  loads an image only once it's near the screen, so the list loads only the images it shows.
+
+## The breweries list
+
+The Breweries page, `/breweries`, lists every open brewery, each at a glance
+(`src/lib/BreweryList.svelte`): its image, name, city and region, how long it's been open, an icon
+for each of food, dogs and kids that it welcomes, and a link to its website, in a new tab. It uses
+the card's image square, icons and `howLongOpen()`.
+
+- It searches by name or city, filters to breweries that have food, are dog friendly, are kid
+  friendly, are in a region, or have been open at least or at most so many years, and sorts by
+  name, city, newest or oldest. The filters combine, the count shown follows them, and Clear
+  filters clears the search and every filter, keeping the order. A brewery whose age isn't known is
+  in no range of years, and last when sorted by age.
+- The page loads every open brewery once, and searches, filters and sorts them itself
+  (`src/lib/brewery-list.ts`), so its load doesn't read the page's address, and a change shows at
+  once, without loading the breweries again.
+- The page's address keeps its view, so a view can be shared or bookmarked, and the server renders
+  it: `search`, `region`, `food`, `dogs` and `kids` (`yes`), `min_years`, `max_years`, and `sort`
+  (`city`, `newest` or `oldest`). It has only what differs from every brewery by name, so the plain
+  address is that view. A value the list doesn't know, such as a region Ohio doesn't have, is left
+  out.
+- Each change takes the place of the page's address (`goto()` with `replace`), rather than adding to
+  the history, so Back leaves the page. The view is the page's own state, rather than read back from
+  the address, which is a moment behind it: typing ahead of the address would lose letters. Any
+  other way to an address, such as the header's Breweries link or Back, shows what that address
+  asks for (`afterNavigate`).
+- `goto()` is a navigation, so SvelteKit's route announcer reads the page's title out after the
+  first change, as it does on going to any page.
 
 ## Brewery import
 
@@ -210,9 +243,8 @@ and stays on the page after saving. `/admin/breweries/new` adds one with the sam
 `src/lib/server/brewery-form.ts` checks the form and saves it, and a form it can't save comes back
 with what to fix.
 
-- Closing a brewery is setting its status to closed. The public map shows only open breweries,
-  and so will the list, once OBW-11 builds it. There's no deleting a brewery: the import would add
-  an imported one back.
+- Closing a brewery is setting its status to closed. The public map and breweries list show only
+  open breweries. There's no deleting a brewery: the import would add an imported one back.
 - The Census geocoder finds a brewery's map position and county from its street address when it's
   added, when its address changes, and when its map position is cleared from the form, so the app
   needs to reach `geocoding.geo.census.gov` too. A map position entered in the form is used as it
@@ -313,7 +345,8 @@ geocoder, so these tests never change where a brewery is; `breweries.e2e.ts` tes
 titles start with "Admin Test".
 
 `home.e2e.ts` adds the breweries it pins straight into the database, and deletes them after. Admin's
-list counts every brewery, so `home.e2e.ts` and `admin-breweries.e2e.ts` share a lock, `breweries`.
+list and the breweries list count every brewery, and the map pins every open one, so `home.e2e.ts`,
+`admin-breweries.e2e.ts` and `brewery-list.e2e.ts` share a lock, `breweries`.
 Pins that would overlap group, so each test pins its breweries where no other brewery is for miles,
 and finds its markers by where they are, as other breweries can make groups of the same size. It
 pinches the map with touches sent through Chromium's DevTools protocol, as Playwright's touchscreen
@@ -324,6 +357,12 @@ initials take the place of an image it doesn't have, or of one that fails to loa
 happen by holding back the image's request and then failing it, without anything moving. Markers
 take no pointer events, so the tests move the mouse and tap at a marker's place rather than on its
 button.
+
+`brewery-list.e2e.ts` adds the breweries it lists straight into the database, whose names start
+with "List Test", and deletes them after. The list has any other breweries in the database too, so
+its tests search for theirs. It checks what each entry shows, each order, the filters together
+with the count and Clear filters, and the view in the page's address: rendered by the server
+without JavaScript, kept as the view changes, and shown again by Back.
 
 Tests that use the database get it from the `sql` fixture (`tests/e2e/fixtures.ts`): the app's own
 connection, which the test files a worker runs share, so it's closed when the worker finishes.

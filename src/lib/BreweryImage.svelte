@@ -32,10 +32,11 @@
 </script>
 
 <!-- A brewery's image, or its initials in its place when it has none or it fails to load. Neither
-	adds anything to the brewery's name, which is always next to it. -->
+	adds anything to the brewery's name, which is always next to it. The browser loads the image
+	once it's near the screen, so the breweries list loads only the images it shows. -->
 <div class="image">
 	{#if src && src !== failed}
-		<img {src} alt="" {@attach fallBack(src)} />
+		<img {src} alt="" loading="lazy" {@attach fallBack(src)} />
 	{:else}
 		<span aria-hidden="true">{initials(brewery.name)}</span>
 	{/if}
